@@ -14,7 +14,8 @@
 set -eu
 export LC_ALL=C
 
-GITLAB_API=${GITLAB_API:-https://gitlab.com/api/v4/projects/jonathanduncan%2Fvtech_baby}
+# The project by ID: GitLab redirects a path-based project URL to the ID, and the redirect mangles a dotted tag.
+GITLAB_API=${GITLAB_API:-https://gitlab.com/api/v4/projects/88177737}
 GITHUB_API=${GITHUB_API:-https://api.github.com/repos/Kasoo/vtech_baby}
 GITHUB_GIT=${GITHUB_GIT:-https://github.com/Kasoo/vtech_baby.git}
 PYPI_JSON=${PYPI_JSON:-https://pypi.org/pypi/vtech-link}
