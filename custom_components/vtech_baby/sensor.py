@@ -1,4 +1,5 @@
-"""Sensors: temperature, temperature state, sound sensitivity (read-only on this camera)."""
+"""Sensors: temperature, temperature state, sound sensitivity (read-only on this camera), and the
+connection and security mode as diagnostics."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -43,6 +44,9 @@ SENSORS: tuple[VtechSensorDescription, ...] = (
     VtechSensorDescription(
         key="connection", device_class=SensorDeviceClass.ENUM, options=["lan", "p2p", "relay"],
         entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.connection_mode),
+    VtechSensorDescription(
+        key="security_mode", device_class=SensorDeviceClass.ENUM, options=["enhanced", "plain"],
+        entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.security_mode),
 )
 
 

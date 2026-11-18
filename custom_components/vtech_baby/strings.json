@@ -102,6 +102,13 @@
           "p2p": "Internet P2P",
           "relay": "Internet relay"
         }
+      },
+      "security_mode": {
+        "name": "Security mode",
+        "state": {
+          "enhanced": "Enhanced (key and DTLS)",
+          "plain": "Plain (no key, no DTLS)"
+        }
       }
     },
     "light": {

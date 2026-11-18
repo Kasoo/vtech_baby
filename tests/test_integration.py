@@ -303,6 +303,7 @@ async def test_a_camera_without_key_authentication_falls_back_to_plain(hass: Hom
     assert entry.state is ConfigEntryState.LOADED
     assert [c["plain"] for c in fake.connects] == [False, True]
     assert entry.data[CONF_PLAIN] is True
+    assert hass.states.get(f"sensor.{P}_security_mode").state == "plain"
     fake.kill()
     await wait_until(lambda: len(fake.connects) == 3)
     assert fake.connects[-1]["plain"] is True                     # straight to plain from now on
@@ -536,6 +537,7 @@ async def test_entities_initial_state(hass: HomeAssistant):
         f"number.{P}_temp_alert_above": "25.0", f"number.{P}_temp_alert_below": "16.0",
         f"binary_sensor.{P}_parent_unit": "on", f"binary_sensor.{P}_motion": "off",
         f"sensor.{P}_sound_sensitivity": "medium", f"sensor.{P}_connection": "lan",
+        f"sensor.{P}_security_mode": "enhanced",
     }
     assert {k: hass.states.get(k).state for k in expect} == expect
     await unload(hass, entry)

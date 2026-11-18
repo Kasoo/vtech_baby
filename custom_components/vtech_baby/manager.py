@@ -148,6 +148,7 @@ class CameraState:
     notify_interval: int | None = None
     parent_active: bool | None = None
     connection_mode: str | None = None     # lan / p2p / relay (IOTC_Session_Check)
+    security_mode: str | None = None       # enhanced (authKey + DTLS) / plain, as the session connected
 
 
 def derive_temp_state(temp_c: int, alert: ops.TempAlert) -> int:
@@ -202,6 +203,7 @@ def read_state(session: LinkSession, previous: CameraState | None = None) -> tup
     keeps the previous value (None on a first read)."""
     st = dataclasses.replace(previous) if previous is not None else CameraState()
     st.devinfo, st.connection_mode = session.devinfo, session.connection_mode()
+    st.security_mode = "plain" if session.plain else "enhanced"
     values, unread = read_fields(session, [field for field, _ in _READS])
     for field, value in values.items():
         setattr(st, field, value)

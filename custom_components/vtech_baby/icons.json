@@ -7,6 +7,12 @@
           "too_hot": "mdi:thermometer-high",
           "too_cold": "mdi:thermometer-low"
         }
+      },
+      "security_mode": {
+        "default": "mdi:shield-lock",
+        "state": {
+          "plain": "mdi:shield-off-outline"
+        }
       }
     }
   }
