@@ -24,6 +24,7 @@ libraries (fetched from a public source), and their pairing QR (from which it de
 |---|---|---|
 | **SDK license key** | embedded in the reference client | Passed to `TUTK_SDK_Set_License_Key` at init. Without it the SDK will not operate. |
 | **QR AES key + IV, authKey HKDF salt** | embedded in the reference client (`../client/vtech_provision.py`) | Provisioning the per-camera credentials from the pairing QR (`05-provisioning.md`). Non-rotating. |
+| **SoftAP PSK keys** (`SOFTAP_KEY_A`, `SOFTAP_KEY_B`) | embedded in the reference client (`../client/vtech_provision.py`) | Deriving the camera's SoftAP WPA2-PSK from its BSSID for first-time Wi-Fi pairing (`07-wifi-pairing.md`). Two 16-byte AES-128 keys. Non-rotating. |
 
 The license key is embedded in the reference client (`DEFAULT_LICENSE_KEY`), so no file is required. It
 can still be **overridden** by a `LICENSE_KEY.txt` file in the library directory (`VTECH_LIBDIR`)

@@ -48,6 +48,8 @@ from dataclasses import dataclass
 QR_AES_KEY      = bytes.fromhex("853bc0248503eea465877351f3ae6fe1")  # pairing-QR AES-128 key
 QR_AES_IV       = bytes.fromhex("384ce8a20d21a518997189cf62413a0f")  # pairing-QR AES-128 IV
 HKDF_MASTER_KEY = bytes.fromhex("45c9d8785a856d4ee1247d91e094175c")  # authKey HKDF salt
+SOFTAP_KEY_A    = bytes.fromhex("0901ff5366843a621790bcbbccae2cf0")  # SoftAP PSK AES-128 key A
+SOFTAP_KEY_B    = bytes.fromhex("1951ad96dc527a88982feab008335586")  # SoftAP PSK AES-128 key B
 
 AV_ACCOUNT = "admin"  # constant AV-channel account for the RM series
 _BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -184,6 +186,60 @@ def derive_authkey(av_password: str, master_key: bytes = HKDF_MASTER_KEY) -> str
     """authKey = base62_8( HKDF-SHA256(salt=master_key, ikm=av_password)[:8] each %62 )."""
     okm = hkdf_sha256(master_key, av_password.encode())
     return "".join(_BASE62[b % 62] for b in okm[:8])
+
+
+# --- SoftAP PSK derivation (first-time Wi-Fi pairing, see ../docs/07-wifi-pairing.md) ----
+def _aes_ecb_encrypt_block(key: bytes, block: bytes) -> bytes:
+    """AES-128 ECB of a single 16-byte block. Tries the same libs as the QR path."""
+    if len(key) != 16:
+        raise ValueError(f"key must be 16 bytes (got {len(key)})")
+    if len(block) != 16:
+        raise ValueError(f"block must be 16 bytes (got {len(block)})")
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    except ImportError:
+        pass
+    else:
+        return Cipher(algorithms.AES(key), modes.ECB()).encryptor().update(block)
+    try:
+        from Crypto.Cipher import AES
+    except ImportError:
+        pass
+    else:
+        return AES.new(key, AES.MODE_ECB).encrypt(block)
+    raise RuntimeError(
+        "derive_softap_psk needs an AES encrypt primitive: install 'cryptography' "
+        "or 'pycryptodome'. (The QR-decrypt path has a tiny built-in decrypt-only "
+        "fallback, but SoftAP needs AES encrypt.)"
+    )
+
+
+def derive_softap_psk(bssid: str,
+                      key_a: bytes = SOFTAP_KEY_A,
+                      key_b: bytes = SOFTAP_KEY_B) -> str:
+    """Derive the camera's SoftAP WPA2-PSK from its BSSID.
+
+    `bssid` must be the 17-character upper-case colon-separated form reported by a
+    scanner (e.g. "02:11:22:33:AB:12"). The derivation is deterministic:
+
+        B      = bssid.encode() + b"\\x00"          # 18 bytes
+        C0     = AES-ECB(KEY_A, B[0:16])
+        tail   = bytes([B[16]^C0[0], B[17]^C0[1]]) + C0[2:16]
+        C1     = AES-ECB(KEY_A, tail)
+        FINAL  = AES-ECB(KEY_B, C0 XOR C1)
+        PSK    = "".join("%x" % b for b in FINAL[0:8])        # NOT %02x
+
+    The PSK is 8..16 hex characters long (bytes below 16 contribute 1 char, not 2).
+    See ../docs/07-wifi-pairing.md for the kit-doc specification.
+    """
+    if len(bssid) != 17 or any(bssid[i] != ":" for i in (2, 5, 8, 11, 14)):
+        raise ValueError(f"bssid must be 17 chars, colon-separated (got {bssid!r})")
+    b = bssid.encode("ascii") + b"\x00"
+    c0 = _aes_ecb_encrypt_block(key_a, b[0:16])
+    tail = bytes([b[16] ^ c0[0], b[17] ^ c0[1]]) + c0[2:16]
+    c1 = _aes_ecb_encrypt_block(key_a, tail)
+    final = _aes_ecb_encrypt_block(key_b, bytes(x ^ y for x, y in zip(c0, c1)))
+    return "".join("%x" % byte for byte in final[0:8])
 
 
 # --- pairing-QR decode -----------------------------------------------------------------
@@ -440,6 +496,15 @@ _SELFTEST_QR = ("BQBAnKyf45uQj6cMJVH0WNRYgaghpJ8gJgVv7vpkFYAp84R070RCMv02XQkQjX+
 _EXPECT_UID = "TESTUID0000000000001"
 _EXPECT_AVPWD = "Pw0rdXyz"
 _DERIV_VECTOR = ("Pw0rdXyz", "tPVrrfrL")  # AV password -> authKey
+
+# Synthetic SoftAP PSK vectors (bssid -> psk). All values computed from the real app-wide
+# SOFTAP_KEY_A/B against fabricated BSSIDs; no real camera's BSSID is in this list.
+_SOFTAP_PSK_VECTORS = (
+    ("02:11:22:33:AB:12", "5b2c5ad47439e36d"),
+    ("02:11:22:33:AB:13", "2f938c6ce6917bd1"),  # last-nibble flip from AB:12; PSK differs
+    ("02:11:22:33:AB:1F", "8c279c5c440fa4e"),
+    ("02:11:22:33:AB:22", "32e2891fcd29a20"),
+)
 # Synthetic QRs (fabricated), built with the app-wide QR key/IV above.
 # Version 5, two cameras: index 1 enhanced (type 5), index 2 plain (type 4).
 _SELFTEST_V5_MULTI_QR = ("BQBxmvmttMi/5Pq/xStXr6LlfNWNfGUlIOWjBgvTnSCdbL+wvCci64x+hQKQIaGzl0AR92k521rJW3kZ8yyco50v"
@@ -495,6 +560,15 @@ def _selftest() -> int:
     print(f"[v1] {[(m.uid, m.plain, repr(m.authkey)) for m in v1]}")
     ok &= all(m.plain and m.authkey == "" and len(m.av_password) == 8 for m in v1) and len(v1) == 2
 
+    try:
+        for bssid, expect in _SOFTAP_PSK_VECTORS:
+            got = derive_softap_psk(bssid)
+            tag = "OK" if got == expect else "FAIL"
+            print(f"[softap] {bssid} -> {got}  (expect {expect})  {tag}")
+            ok &= got == expect
+    except RuntimeError as exc:
+        print(f"[softap] skipped: {exc}")
+
     print("\nSELFTEST", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -508,6 +582,8 @@ if __name__ == "__main__":
     ap.add_argument("--image", help="photo of the pairing QR to provision from (needs pyzbar/opencv)")
     ap.add_argument("--uid", help="with --qr/--image: provision only the camera with this UID")
     ap.add_argument("--avpwd", help="derive authKey from this AV password only")
+    ap.add_argument("--softap-psk", metavar="BSSID",
+                    help="derive the camera's SoftAP WPA2-PSK from a scanned BSSID")
     ap.add_argument("--inspect", action="store_true",
                     help="classify the QR's format (works for non-v5 QRs) instead of provisioning")
     ap.add_argument("--selftest", action="store_true", help="run built-in known-vector self-test")
@@ -524,6 +600,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if a.avpwd:
         print(derive_authkey(a.avpwd))
+        sys.exit(0)
+    if a.softap_psk:
+        print(derive_softap_psk(a.softap_psk))
         sys.exit(0)
     if a.qr or a.image:
         creds = provision_all_from_qr(a.qr or read_qr_image(a.image))

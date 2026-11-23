@@ -138,8 +138,14 @@ handled separately there).
 
 ## Rotation / self-heal
 
-The **UID is stable**. The **AV password rotates** on a Wi-Fi change or an "update security key" re-pair,
-and because the authKey is a deterministic HKDF of the AV password it co-rotates. A stale AV
+The **UID is stable**. The **AV password rotates** on a Wi-Fi change or an "update security key"
+re-pair driven by an already-paired client, and because the authKey is a deterministic HKDF of the
+AV password it co-rotates. The **mechanism** of this rotation — whether the client issues a
+separate `0x332 SETPASSWORD` alongside the Wi-Fi change, or the camera rotates `K` on its own —
+is **unverified**. For a first-time pairing where the caller runs SETPASSWORD(K) + SETWIFI
+explicitly (`07-wifi-pairing.md`), whether the resulting `K` on the target network is the caller's
+chosen value or something the camera rotates to is likewise **unverified end-to-end against this
+family**; implementations must verify `K` after the handoff rather than assume it. A stale AV
 password/authKey makes the connect fail at once: the camera answers the LAN search for its UID with a
 wrong-authKey reject (`-68`). It does not go silent, so a connect that gets no search reply at all means
 the camera is off the network or still booting, not that its credentials rotated. (That a key from before

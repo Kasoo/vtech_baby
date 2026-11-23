@@ -8,9 +8,12 @@ Read in order:
 | [`00-prerequisites.md`](00-prerequisites.md) | Key material and native libraries required before any connection. |
 | [`05-provisioning.md`](05-provisioning.md) | Deriving the per-camera credential set (UID, AV password, authKey) offline from the pairing QR. |
 | [`06-cloud-credentials.md`](06-cloud-credentials.md) | Pulling the same credential set from the owner's cloud account (for v1-QR cameras that don't carry the AV password); login sequence, device-list schema, the device-identifier/2FA problem, and a standalone creds-helper. |
+| [`07-wifi-pairing.md`](07-wifi-pairing.md) | First-time Wi-Fi pairing of a factory/reset camera over its SoftAP: deriving the SoftAP PSK from the BSSID, and the `0x332`/`0x342` provisioning exchange that sets the AV password and hands the camera a target network. |
+| [`09-enhanced-activation.md`](09-enhanced-activation.md) | Converting a plain camera to enhanced mode (`0x7ef`): preconditions, the activation IOCtrl, verification, and the single known recovery path. Partially unverified camera-side. |
 | [`10-transport-session.md`](10-transport-session.md) | Transport model, session establishment, and the connect/auth call sequence. |
 | [`20-ioctrl-framework.md`](20-ioctrl-framework.md) | The IOCtrl request/response model used by all control and telemetry. |
 | [`30-opcode-reference.md`](30-opcode-reference.md) | Every opcode: arguments, response layouts, and semantics. |
+| [`35-other-model-opcodes.md`](35-other-model-opcodes.md) | **Untested** opcodes for features other models have (PTZ, digital zoom, multi-colour light, humidity) — a starting point to verify with `../client/vtech_feature_probe.py`. |
 | [`40-media-streaming.md`](40-media-streaming.md) | Starting video/audio, the stream bring-up sequence, codecs, and talk-back (audio to the camera). |
 | [`50-media-decryption.md`](50-media-decryption.md) | The live-view key exchange and the per-frame encryption scheme, in both directions. |
 | [`60-event-channel.md`](60-event-channel.md) | Asynchronous alert pushes and the stored-event list. |
