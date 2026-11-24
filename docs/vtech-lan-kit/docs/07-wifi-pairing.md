@@ -8,14 +8,10 @@ per-camera credential set from a pairing QR, `10-transport-session.md` for LAN d
 At the end of this flow the camera is on the target network, plain mode, with AV password `K`
 chosen by the caller. Converting it to enhanced is the separate step in `09-enhanced-activation.md`.
 
-> **Scope of evidence for this doc.** The PSK derivation in §3.3 has been run against a real
-> camera (a workstation associated to the SoftAP first try) **and** is now confirmed from the
-> camera's own firmware (same algorithm + keys — `vt_cam`, camera project
-> `firmware_recon/CAM_FW_SECURITY_RE.md`). The SETPASSWORD / SETWIFI handoff in §4 has **not** been
-> run end-to-end from a non-parent client, but **both handlers have now been reverse-engineered from
-> the camera firmware**, so their accept conditions, field handling and replies are confirmed from
-> code (noted inline). What remains unobserved is only the live end-to-end run. Markers below
-> distinguish code-confirmed facts from the few items still unverified.
+> **Not yet run end-to-end.** The SETPASSWORD / SETWIFI handoff in §4 has not been exercised live
+> from a non-parent client; the accept conditions, field handling and replies are specified here,
+> but the one-shot handoff has not been observed from start to finish. The PSK derivation in §3 has
+> been run against a real camera. Items still unknown are called out as "not characterised".
 
 > **Precautions — state changes this flow makes.**
 > - Pairing is a physical event (the camera user-manual gesture to put a camera into pairing mode).
@@ -26,8 +22,9 @@ chosen by the caller. Converting it to enhanced is the separate step in `09-enha
 >   from the AV password. Whether an already-paired parent handset self-heals by re-fetching the
 >   current AV password is **not characterised**.
 > - `0x342 SETWIFI` moves the camera to a new network; a parent handset that was co-paired on the
->   old network loses its link until the camera is re-pointed. There is no known way to roll back
->   either step from the client side; recovery is a factory reset at the camera.
+>   old network loses its link until the camera is re-pointed. There is no client-side opcode to roll
+>   back either step; the camera returns to plain only by re-entering pairing mode (factory reset, or
+>   the connection-loss fallback in §2) and taking a fresh SETPASSWORD.
 > - Whether any status LED on the camera changes during pairing or after SETWIFI is **not
 >   characterised**.
 
@@ -56,23 +53,30 @@ camera on the target network, plain mode, AV password K
 ## 2. Preconditions
 
 - **Physical camera, in pairing mode.** The user-manual gesture to raise the SoftAP in pairing mode
-  (pair button press-and-hold or factory-reset path) is outside the wire protocol. Confirmed from the
-  camera firmware: the camera enters pairing/SoftAP mode on two camera-local conditions — its stored
-  AV password is still the `26801544` default (fresh / factory-reset), or it fails to (re)join its
-  configured Wi-Fi for a timeout period (connection-loss fallback). **A client cannot drive a
-  provisioned camera into pairing mode over the wire** — so this flow requires either a fresh/reset
-  camera (physical gesture) or, for a camera already on a network, knowledge of its current AV
-  password (SETPASSWORD then works without pairing mode — §4.3).
+  (pair button press-and-hold or factory-reset path) is outside the wire protocol. The camera enters
+  pairing/SoftAP mode on two camera-local conditions: its stored AV password is still the factory
+  default (fresh / factory-reset), or it fails to (re)join its configured Wi-Fi for a timeout period
+  (connection-loss fallback). **A client cannot drive a provisioned camera into pairing mode over the
+  wire** — so this flow requires either a fresh/reset camera (physical gesture) or, for a camera
+  already on a network, knowledge of its current AV password (SETPASSWORD then works without pairing
+  mode — §4.3).
+
+  Because the connection-loss fallback also raises the SoftAP, a Wi-Fi outage (not only a factory
+  reset) can put a provisioned camera back into pairing mode, where the SETPASSWORD `oldpasswd` check
+  is bypassed (§4.3) — so a caller that reaches the SoftAP during an outage can change the AV password
+  and force the camera to plain. Whether the AV *login* that opens the session (§4.1) is itself relaxed
+  in pairing mode, or still requires the camera's current AV password, is **not characterised**; if the
+  login is still enforced, reaching the SoftAP is not by itself enough.
 - **Wi-Fi interface on the client** that can scan for and associate to a WPA2-PSK network, and that
   the caller is willing to move off the current association for the duration of the exchange.
 - **The camera's UID.** For a product that ships a pairing QR physically (sticker / box / in the
   device's factory-reset QR), the UID is the QR's UID field (TLV type 3 in a version-5 QR; the
   third field in a version-1 QR — see `05-provisioning.md`). Whether the camera's UID can be
   learned by issuing a LAN-search broadcast on `192.168.71.0/24` after joining the SoftAP (the
-  camera answers LAN search on UDP 32762 — `10-transport-session.md`) is **likely but not confirmed
-  live**: the camera re-runs its IOTC init (device-name/listen) on pairing entry and keeps
-  `IOTC_Set_LanSearchPort(32762)` set, so it should answer LAN search on the SoftAP subnet the same
-  way it does on the home LAN. Still take the UID as a required input and do not depend on discovery.
+  camera answers LAN search on UDP 32762 — `10-transport-session.md`) is **not confirmed live**:
+  the camera keeps `IOTC_Set_LanSearchPort(32762)` set and re-runs its listen path on pairing entry,
+  so it should answer LAN search on the SoftAP subnet the same way it does on the home LAN, but this
+  has not been observed. Take the UID as a required input and do not depend on discovery.
 
 ## 3. Finding and joining the SoftAP
 
@@ -81,29 +85,33 @@ camera on the target network, plain mode, AV password K
 The SoftAP SSID has the form `VTECH_XXXX_yyyy`:
 
 - `XXXX` — four-digit model identifier (for the RM5754HD this is `5754`).
-- `yyyy` — **lower-case** four hex characters, the low 16 bits of the camera's MAC.
+- `yyyy` — **lower-case** four hex characters, the low 16 bits of the camera's **SoftAP interface
+  MAC** — i.e. the SoftAP BSSID (§3.2), not necessarily the wired MAC.
 
-Example (synthetic): `VTECH_5754_ab12` for a camera whose MAC ends `:AB:12`. A scan of the 2.4 GHz
+Example (synthetic): `VTECH_5754_ab12` for a SoftAP BSSID ending `:AB:12`. A scan of the 2.4 GHz
 band for SSIDs beginning `VTECH_` finds the pairing AP. Clients SHOULD compare the suffix
 case-insensitively (the SSID broadcast case is as above, but some scanners normalise case).
 
 ### 3.2. BSSID — the real input to the PSK
 
-The SoftAP's BSSID is a **locally-administered address**: byte 0 has the LAA bit `0x02` set. It
-may differ from the camera's wired MAC. The PSK derivation below operates on the **BSSID exactly
-as the scanner reports it**, upper-case hex, colon-separated, 17 characters. Do not substitute
-any other MAC the camera may expose (Ethernet MAC on a wired interface, Bluetooth MAC, etc.).
+The PSK is derived from the **SoftAP BSSID**, not from any MAC the camera exposes elsewhere
+(Ethernet MAC on a wired interface, Bluetooth MAC, etc.). The SoftAP BSSID is a
+**locally-administered address**: byte 0 has the LAA bit `0x02` set, and it may differ from the
+camera's wired MAC.
 
 Example (synthetic):
 
 - camera wired MAC: `00:11:22:33:AB:12`
 - SoftAP BSSID:     `02:11:22:33:AB:12` (byte 0 has `0x02` set; the rest matches the wired MAC)
 
-The specific relation "SoftAP BSSID = wired MAC with `0x02` ORed into byte 0" has been **seen on
-one camera**; it is **unverified on other cameras** of this family. Do not rely on computing the
-BSSID from a stored MAC — scan for it. (The camera firmware derives the PSK from its **`wlan1`
-interface MAC** — i.e. the SoftAP BSSID — read from `/sys/class/net/wlan1/address`, confirming the
-BSSID, not the wired MAC, is the PSK input.)
+The relation "SoftAP BSSID = wired MAC with `0x02` ORed into byte 0" is **not verified across
+cameras of this family** — do not compute the BSSID from a stored MAC; scan for it and derive the
+PSK from the BSSID the scan reports.
+
+**Normalise the BSSID to upper-case hex before deriving.** Scanners (e.g. `iw`) commonly report the
+BSSID in lower-case, and the derivation operates on the upper-case hex string — a lower-case input
+produces a different, wrong PSK. Use the 17-character colon-separated upper-case form
+(e.g. `02:11:22:33:AB:12`).
 
 ### 3.3. PSK derivation
 
@@ -112,9 +120,9 @@ keys (`SOFTAP_KEY_A`, `SOFTAP_KEY_B`) — app-wide constants, the same for every
 family, not rotating. They are embedded as byte values in `../client/vtech_provision.py` alongside
 the QR constants.
 
-**Construction.** Form the 18-byte input `B = bssid_string[0..17]` where the first 17 bytes are the
-BSSID string (upper-case, colon-separated) and byte 17 is a NUL. The PSK uses only one 16-byte
-output block, so the two AES operations below each use ECB over a single block:
+**Construction.** Form the 18-byte input `B` whose first 17 bytes are the BSSID string (upper-case,
+colon-separated: `AA:BB:CC:DD:EE:FF`) and whose byte 17 is a NUL (`0x00`). The PSK uses only one
+16-byte output block, so the **three** AES operations below each run ECB over a single block:
 
 ```
 # Block 0 — ECB of the first 16 bytes of the BSSID string with KEY_A:
@@ -139,7 +147,7 @@ PSK = "".join("%x" % byte for byte in FINAL[0:8])
 zero and therefore does not contribute variable entropy.
 
 **Test vectors (synthetic BSSIDs).** The reference client's self-test exercises these; implementors
-should match them exactly:
+should match them exactly (all BSSIDs upper-case):
 
 | BSSID | PSK |
 |---|---|
@@ -176,15 +184,17 @@ are the **same value**: the camera's current AV password at the time of the call
 ### 4.2. The "current AV password" input
 
 For a **factory-fresh or factory-reset, never-provisioned** camera, the current AV password is the
-built-in default **`26801544`** — confirmed from the camera firmware: the "get current password"
-routine falls back to this literal when nothing is stored, and the camera treats itself as
-unprovisioned (and raises its pairing SoftAP) precisely while the stored password is still
-`26801544`. Treat `oldpasswd` as a tool input defaulting to `26801544`, and if that is rejected try,
-in order:
+built-in default (`FACTORY_AV_PASSWORD` in `../client/vtech_provision.py`): the camera's
+"get current password" routine falls back to this literal when nothing is stored, and the camera
+treats itself as unprovisioned (and raises its pairing SoftAP) precisely while the stored password
+is still that default. Treat `oldpasswd` as a tool input defaulting to `FACTORY_AV_PASSWORD`, and if
+that is rejected try:
 
-1. `26801544` (the firmware default — try first).
+1. `FACTORY_AV_PASSWORD` (the built-in default — try first).
 2. The AV password decoded from a pairing QR shipped with the camera (if any).
-3. An empty string / a 32-byte buffer of zeros. **Unverified on this family.**
+
+(An empty string / zero buffer is not a useful candidate: the camera substitutes the built-in default
+when nothing is stored, so there is no "blank" password to log in with.)
 
 If the AV login in §4.1 fails, the `oldpasswd` is wrong for the session; try the next candidate
 (a new session is needed per attempt). Do not loop indefinitely — the camera's lockout behaviour on
@@ -205,19 +215,23 @@ Await reply `0x333 SETPASSWORD_RESP`, 8 bytes (`int32 result` at `@0x00`, `reser
   and for the derived authKey when enhanced is activated later (`05-provisioning.md`:
   `authKey = base62_8(HKDF-SHA256(salt = MASTER_KEY, ikm = K))`).
 - `result != 0` ⇒ failure, typically because `oldpasswd` was wrong. Fields after `result` are
-  reserved. The current session's AV-login credentials remain the old ones; a subsequent SETWIFI on
-  the same session would still use the camera's old AV password.
+  reserved.
 
-The reply is 8 bytes.
+**Accept condition.** The camera accepts SETPASSWORD only if `oldpasswd` matches its current
+password — **unless it is in pairing mode**, which bypasses the check. So a first-time pairing
+(camera freshly in pairing mode) is accepted even if `oldpasswd` is not yet known; a camera already
+on a network requires the correct `oldpasswd`. Two side effects: setting the password **while in
+pairing mode forces the camera to plain** (it clears any enhanced flag); and if the camera is
+**already enhanced** and the password is changed outside pairing, it **re-derives and re-registers
+its authKey from the new password** (the authKey co-rotates with the AV password).
 
-**Accept condition (from the camera firmware).** The camera accepts SETPASSWORD only if `oldpasswd`
-matches its current password — **unless it is in pairing mode**, which bypasses the check. So a
-first-time pairing (camera freshly in pairing mode) is accepted even if `oldpasswd` is not yet
-known; a camera already on a network requires the correct `oldpasswd`. Two side effects, both
-confirmed from firmware: setting the password **while in pairing mode forces the camera to plain**
-(it clears its enhanced flag); and if the camera is **already enhanced**, changing the password
-**re-derives and re-registers its authKey from the new password** (the authKey co-rotates with the
-AV password — the rotation mechanism `05-provisioning.md` §Rotation left unverified).
+**Effect on the live session.** In this pairing flow the camera is plain (SETPASSWORD in pairing
+mode forces plain), so no authKey re-registration happens: the already-authenticated AV session
+stays up and the caller continues to SETWIFI (§4.4) on the **same session**. Changing the stored
+password does not re-authenticate the live session. (The enhanced-camera case is different: when
+SETPASSWORD re-registers the authKey on an enhanced camera, the camera restarts its IOTC login and
+the session drops — the caller must reconnect with the authKey derived from the new password. That
+does not arise in this plain pairing flow; see `09-enhanced-activation.md`.)
 
 ### 4.4. SETWIFI — hand over the target network
 
@@ -228,64 +242,76 @@ Send IOCtrl `0x342 SETWIFI`, 76 bytes (`0x4c`):
 | `@0x00` | 32 B | `ssid` | Target network SSID, NUL-padded. |
 | `@0x20` | 32 B | `password` | Target network WPA2-PSK, NUL-padded. |
 | `@0x40` | 1 B  | `mode` | Published SDK enum `AVIOTC_WIFIAPMODE_*`. **Set `0`** to let the camera autodetect (see below). |
-| `@0x41` | 1 B  | `enctype` | Published SDK enum `AVIOTC_WIFIAPENC_*`. **Set `0`** to let the camera autodetect. Confirmed from firmware: when **either** `mode` or `enctype` is `0`, the camera runs `iwlist … scanning`, finds the target SSID, and derives the security (WEP/WPA/WPA2 × TKIP/CCMP × PSK) from the beacon itself — so `0/0` means "scan and figure it out", the safe choice for a caller that only has SSID + PSK. |
-| `@0x42` | 1 B  | `channel` | **VTech-specific use of the first SDK-reserved byte** — 2.4 GHz channel number (`1`..`14`). Confirmed from firmware: used directly if in `1..14`, otherwise the camera **defaults to channel 6**. Set `0` to accept the default. |
+| `@0x41` | 1 B  | `enctype` | Published SDK enum `AVIOTC_WIFIAPENC_*`. **Set `0`** to let the camera autodetect. When **either** `mode` or `enctype` is `0`, the camera scans for the target SSID and derives the security (WEP/WPA/WPA2 × TKIP/CCMP × PSK) from its beacon — so `0/0` means "scan and figure it out", the safe choice for a caller that only has SSID + PSK. |
+| `@0x42` | 1 B  | `channel` | **VTech-specific use of the first SDK-reserved byte** — 2.4 GHz channel number. Used directly when it is `1..14`; any other value (including `0`) makes the camera fall back to channel 6. See the channel note below. |
 | `@0x43` | 9 B  | `reserved` | Zero. |
 
 The published SDK struct is `SMsgAVIoctrlSetWifiReq { char ssid[32]; char password[32]; byte mode;
-byte enctype; byte reserved[10]; }` — 76 bytes. VTech's firmware re-uses the first byte of the
-reserved area as the channel hint, so the on-the-wire layout is the same size but the first
-reserved byte carries meaning.
+byte enctype; byte reserved[10]; }` — 76 bytes. This family uses the first byte of the reserved area
+as the channel hint, so the on-the-wire layout is the same size but the first reserved byte carries
+meaning.
 
-Await reply `0x343 SETWIFI_RESP`, `int32 result; byte reserved[4]` (8 bytes). Confirmed from
-firmware: the camera sends `result = 0` **immediately, before attempting to join** — so `0x343` is
-a *receipt that the request was accepted*, **not** a confirmation that the camera reached the target
-network. Do not read success of the join from it. The camera then reconfigures Wi-Fi, tears down the
-SoftAP and tries to join — the TUTK session is lost at that point; verify connectivity afterwards
-(§5, §6).
+**Channel — what to send.** The handler uses the byte directly when it is `1..14` and otherwise
+tunes to channel 6. When `mode`/`enctype` are `0` the camera also scans for the SSID, but whether a
+scanned channel overrides the byte when the two differ is **not characterised**. So do not rely on
+`0` (= channel 6) for an AP that is not on channel 6: **send the target AP's actual 2.4 GHz channel**
+(from the caller's own scan). Use `0` only when the target is known to be on channel 6 or the
+channel is unknown and channel 6 is acceptable.
 
-**Revert-to-SoftAP shortcut (from firmware).** An **empty `ssid`**, or `ssid = "VTECH"` with
-`password = "12345Qwert"`, does not join a network — it makes the camera restore its internal SoftAP
-defaults. (`VTECH` / `12345Qwert` is the camera's built-in default AP credential pair.) Avoid these
-values as a real target SSID/PSK.
+**SETWIFI and the AV password.** The payload carries only the target-network fields (SSID, PSK,
+mode/enctype, channel). SETWIFI **is not known to change the AV password**: a rotation `K → K'` is a
+separate `0x332 SETPASSWORD` the client sends alongside the Wi-Fi change (`05-provisioning.md`
+§Rotation), not something SETWIFI carries. Whether the camera ever changes `K` by itself — on a Wi-Fi
+change, or via the revert-to-SoftAP shortcut below — is **not confirmed**, so verify `K` after the
+handoff (§6) rather than assume it.
 
-If the camera fails to join the target network (bad PSK, no coverage, DHCP failure), it **falls back
-to pairing/SoftAP mode** after a retry timeout (confirmed from the camera firmware: a monitor thread
-reverts to SoftAP when it cannot (re)join). So a failed handoff is recoverable — the camera comes
-back up on its `VTECH_XXXX_yyyy` SoftAP and the exchange can be retried — rather than requiring a
-factory reset. (A reset is still the way to return a *successfully-joined* camera to pairing.)
+Await reply `0x343 SETWIFI_RESP`, `int32 result; byte reserved[4]` (8 bytes). The camera sends
+`result = 0` **immediately, before attempting to join** — so `0x343` is a *receipt that the request
+was accepted*, **not** a confirmation that the camera reached the target network. Do not read success
+of the join from it. The camera then reconfigures Wi-Fi, tears down the SoftAP and tries to join —
+the TUTK session is lost at that point; verify connectivity afterwards (§5, §6).
+
+**Revert-to-SoftAP shortcut.** An **empty `ssid`**, or the camera's built-in default AP pair
+(`SOFTAP_DEFAULT_SSID` / `SOFTAP_DEFAULT_PSK` in `../client/vtech_provision.py`), does not join a
+network — it makes the camera restore its internal SoftAP defaults. Avoid these values as a real
+target SSID/PSK. Whether this revert also resets the AV password is **not characterised**.
+
+**If the join fails** (bad PSK, no coverage, DHCP failure), the camera falls back to pairing/SoftAP
+mode after a retry timeout (a monitor thread reverts to SoftAP when it cannot (re)join). So a failed
+handoff is recoverable — the camera comes back up on its `VTECH_XXXX_yyyy` SoftAP and the exchange
+can be retried — rather than requiring a factory reset. The retry-timeout duration is **not
+characterised**. Note that on the retry the camera's stored AV password is now **`K`** (SETPASSWORD
+in §4.3 already succeeded), not the factory default: open the retry session with `oldpasswd = K`,
+since the AV login in §4.1 uses the current password. The accepted SETPASSWORD in §4.3 also ended
+pairing mode, but the connection-loss fallback re-enters pairing mode when the join fails, so the
+SETPASSWORD `oldpasswd` bypass (§4.3) applies again on the retry. A reset is still the way to return a
+*successfully-joined* camera to pairing.
 
 ## 5. After the handoff
 
 - Rejoin the target network (or any network with route reachability to it) and run the standard
   connect (`10-transport-session.md`) with the UID and AV password `K`. The camera is **plain**.
-- The SoftAP SSID remains available for same-LAN direct-connect use after pairing; its PSK follows
-  §3.3 against the camera's current SoftAP BSSID.
 - To convert to enhanced: `09-enhanced-activation.md`.
 
-## 6. Interaction with the rotation statement in `05-provisioning.md`
+## 6. Relationship to the rotation statement in `05-provisioning.md`
 
-`05-provisioning.md` §Rotation states that the AV password rotates on a Wi-Fi change driven by an
-already-paired client. The **mechanism** of that rotation (whether an already-paired client issues
-SETPASSWORD alongside SETWIFI, or the camera rotates `K` on its own at a Wi-Fi change) is
-**unverified** here. Likewise, whether the SETWIFI step in §4.4 of this doc rotates `K` or leaves
-it as the caller set it in §4.3 is **unverified** against this family — the §4 exchange has not
-been run end-to-end. Implementations should verify the resulting AV password after the handoff
-rather than assume `K` is unchanged.
+`05-provisioning.md` §Rotation states that the AV password rotates on a Wi-Fi change or "update
+security key" re-pair driven by an already-paired client. That rotation is the already-paired client
+issuing `0x332 SETPASSWORD` with a new key alongside the Wi-Fi change; SETWIFI is not known to change
+the AV password itself (§4.4), and whether the camera ever changes `K` by itself is not confirmed. For
+the first-time pairing in this doc the caller sets `K` deliberately via SETPASSWORD and SETWIFI is not
+expected to change it. The §4 exchange has not been run end-to-end, so an implementation should still
+**verify the resulting AV password after the handoff** rather than assume `K` is unchanged.
 
 ## 7. What is not characterised
 
 - The physical pairing gesture itself (which button/hold resets the camera into the unprovisioned
-  state) — a hardware detail outside the wire protocol. *(The firmware conditions that then raise the
-  SoftAP — default password, or connection-loss fallback — are characterised, §2.)*
+  state) — a hardware detail outside the wire protocol. (The conditions that then raise the SoftAP —
+  default password, or connection-loss fallback — are characterised, §2.)
+- Whether the AV login (§4.1) is relaxed in pairing mode or still requires the current AV password (§2).
 - Whether an already-paired parent handset self-heals after SETPASSWORD.
-- Camera's rate-limit / lockout behaviour on repeated failed `oldpasswd` attempts.
-- Live confirmation that the UID is LAN-search-discoverable on the SoftAP subnet (§2 — expected from
-  the firmware's listen path, not yet run live).
+- Camera's rate-limit / lockout behaviour on repeated failed `oldpasswd` attempts (§4.2).
+- The retry-timeout duration before a failed join reverts to SoftAP (§4.4).
+- Whether a scanned channel overrides the channel byte when they differ (§4.4).
+- Live confirmation that the UID is LAN-search-discoverable on the SoftAP subnet (§2).
 - Status-LED behaviour during pairing and after SETWIFI.
-
-Now characterised from the camera firmware (no longer open): factory `oldpasswd` = `26801544`
-(§4.2); `0x343` body (`result=0`, sent pre-join, §4.4); `channel` default 6 and range 1–14 (§4.4);
-`mode=0`/`enctype=0` autodetect behaviour (§4.4); SoftAP/pairing entry conditions and the fact a
-client cannot force pairing over the wire (§2); recovery when the camera cannot join — it falls back
-to its SoftAP (§4.4).

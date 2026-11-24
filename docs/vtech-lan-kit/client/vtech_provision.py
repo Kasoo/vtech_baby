@@ -51,6 +51,14 @@ HKDF_MASTER_KEY = bytes.fromhex("45c9d8785a856d4ee1247d91e094175c")  # authKey H
 SOFTAP_KEY_A    = bytes.fromhex("0901ff5366843a621790bcbbccae2cf0")  # SoftAP PSK AES-128 key A
 SOFTAP_KEY_B    = bytes.fromhex("1951ad96dc527a88982feab008335586")  # SoftAP PSK AES-128 key B
 
+# Factory defaults, app-wide and non-rotating. These are low-entropy public defaults a
+# fresh/factory-reset camera uses until it is provisioned (not per-camera secrets): the
+# AV password of an unprovisioned camera, and the SSID/PSK the camera reverts its SoftAP
+# to. Kept here so 07-wifi-pairing.md can name them without printing the values.
+FACTORY_AV_PASSWORD = "26801544"    # AV password of a fresh / factory-reset camera
+SOFTAP_DEFAULT_SSID = "VTECH"       # built-in SoftAP SSID (the revert-to-SoftAP pair)
+SOFTAP_DEFAULT_PSK  = "12345Qwert"  # built-in SoftAP PSK (the revert-to-SoftAP pair)
+
 AV_ACCOUNT = "admin"  # constant AV-channel account for the RM series
 _BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
@@ -219,8 +227,10 @@ def derive_softap_psk(bssid: str,
                       key_b: bytes = SOFTAP_KEY_B) -> str:
     """Derive the camera's SoftAP WPA2-PSK from its BSSID.
 
-    `bssid` must be the 17-character upper-case colon-separated form reported by a
-    scanner (e.g. "02:11:22:33:AB:12"). The derivation is deterministic:
+    `bssid` is the 17-character colon-separated form a scanner reports (e.g.
+    "02:11:22:33:AB:12"); it is normalised to upper-case before derivation, since the
+    camera derives the PSK over the upper-case hex string and a lower-case input would
+    give a different PSK. The derivation is deterministic:
 
         B      = bssid.encode() + b"\\x00"          # 18 bytes
         C0     = AES-ECB(KEY_A, B[0:16])
@@ -234,6 +244,7 @@ def derive_softap_psk(bssid: str,
     """
     if len(bssid) != 17 or any(bssid[i] != ":" for i in (2, 5, 8, 11, 14)):
         raise ValueError(f"bssid must be 17 chars, colon-separated (got {bssid!r})")
+    bssid = bssid.upper()
     b = bssid.encode("ascii") + b"\x00"
     c0 = _aes_ecb_encrypt_block(key_a, b[0:16])
     tail = bytes([b[16] ^ c0[0], b[17] ^ c0[1]]) + c0[2:16]
