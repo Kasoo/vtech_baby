@@ -8,12 +8,15 @@ from __future__ import annotations
 
 class VtechError(Exception):
     """Base class. `call` is the protocol step that failed, `code` the TUTK error code the module
-    reports for it, if any."""
+    reports for it, if any, and `kind` / `detail` the module's classification of it."""
 
-    def __init__(self, message: str, *, call: str | None = None, code: int | None = None):
+    def __init__(self, message: str, *, call: str | None = None, code: int | None = None,
+                 kind: str | None = None, detail: str | None = None):
         super().__init__(message)
         self.call = call
         self.code = code
+        self.kind = kind
+        self.detail = detail
 
 
 class UnsupportedHost(VtechError):
@@ -82,4 +85,4 @@ def from_link(err: Exception, call: str) -> VtechError:
     else:                                       # invalid_argument, io, internal
         cls = VtechError
     text = f"{kind}: {detail}" if detail else kind
-    return cls(f"{call} failed ({text})", call=call, code=code)
+    return cls(f"{call} failed ({text})", call=call, code=code, kind=kind, detail=detail or None)

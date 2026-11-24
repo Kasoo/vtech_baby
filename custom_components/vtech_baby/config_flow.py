@@ -7,6 +7,7 @@ never stored.
 from __future__ import annotations
 
 import dataclasses
+import importlib.metadata
 import logging
 import re
 from collections.abc import Mapping
@@ -16,6 +17,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.loader import async_get_integration
 
 from .const import (
     CONF_ACCOUNT,
@@ -30,7 +32,7 @@ from .const import (
     TESTED_PRODUCT,
 )
 from .manager import SetupError, async_load, async_probe
-from .vtech_lan import provision
+from .vtech_lan import provision, report
 from .vtech_lan.errors import AuthFailed, Unreachable, VtechError
 from .vtech_lan.hub import Hub
 
@@ -41,6 +43,7 @@ _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 MANUAL_SCHEMA = vol.Schema({vol.Required(CONF_UID): str, vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 PASSWORD_SCHEMA = vol.Schema({vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 _UID_RE = re.compile(r"[A-Z0-9]{20}")          # the 20-character Kalay UID, upper case
+_NO_REPORT = {"invalid_uid", "wrong_camera"}  # errors the user can fix without telling us
 
 
 class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -51,6 +54,9 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._model: str | None = None                    # from the connection test
         self._cameras: list[provision.Credentials] = []   # a QR's cameras not yet configured, to pick from
         self._pending: tuple[str, dict[str, Any]] | None = None   # entry awaiting the model warning
+        self._qr_report: list[str] = []                   # the last pasted QR, for the compatibility report
+        self._connect_report: list[str] = []              # the last connection test
+        self._report = ""                                 # the report block the next form shows
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(step_id="user", menu_options=["camera", "manual"])
@@ -60,7 +66,9 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             found, errors = self._decode(user_input[CONF_QR])
-            if not errors:
+            if errors:
+                await self._async_set_report(errors)
+            else:
                 configured = self._async_current_ids()
                 self._cameras = [c for c in found if c.uid not in configured]
                 if not self._cameras:
@@ -70,7 +78,8 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                 result, errors = await self._async_add(self._cameras[0])
                 if result is not None:
                     return result
-        return self.async_show_form(step_id="camera", data_schema=QR_SCHEMA, errors=errors)
+        return self.async_show_form(step_id="camera", data_schema=QR_SCHEMA, errors=errors,
+                                    description_placeholders={"report": self._report})
 
     async def async_step_pick_camera(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -81,13 +90,15 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                 return result
         choices = {c.uid: f"{c.name or 'VTech'} ({c.uid[-4:]})" for c in self._cameras}
         return self.async_show_form(step_id="pick_camera", errors=errors,
-                                    data_schema=vol.Schema({vol.Required(CONF_UID): vol.In(choices)}))
+                                    data_schema=vol.Schema({vol.Required(CONF_UID): vol.In(choices)}),
+                                    description_placeholders={"report": self._report})
 
     # Typed credentials: the UID and AV password, e.g. from the cloud helper
     async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             uid = user_input[CONF_UID].strip().upper()
+            self._qr_report, self._report = [], ""
             if not _UID_RE.fullmatch(uid):
                 errors = {CONF_UID: "invalid_uid"}
             else:
@@ -96,7 +107,8 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                     return result
         suggested = {CONF_UID: user_input[CONF_UID]} if user_input else {}
         return self.async_show_form(step_id="manual", errors=errors,
-                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested))
+                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested),
+                                    description_placeholders={"report": self._report})
 
     async def _async_add(self, creds: provision.Credentials
                          ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
@@ -119,8 +131,10 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title=self._pending[0], data=self._pending[1])
         _LOG.warning("camera %s reports model %r, which this integration has not been tested with",
                      self._pending[0], self._model)
+        await self._async_set_report({"base": "untested_model"})
         return self.async_show_form(step_id="untested_model", data_schema=vol.Schema({}),
-                                    description_placeholders={"model": self._model or "unknown",
+                                    description_placeholders={"report": self._report,
+                                                              "model": self._model or "unknown",
                                                               "tested": TESTED_PRODUCT})
 
     # Reauth (the camera rejected the stored credentials) and reconfigure (on demand): new credentials for
@@ -140,6 +154,8 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._entry()
         if user_input is not None:
             found, errors = self._decode(user_input[CONF_QR])
+            if errors:
+                await self._async_set_report(errors)
             creds = next((c for c in found if c.uid == entry.unique_id), None)
             if not errors and creds is None:
                 errors = {CONF_QR: "wrong_camera"}
@@ -148,18 +164,20 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                 if result is not None:
                     return result
         return self.async_show_form(step_id="update_qr", data_schema=QR_SCHEMA, errors=errors,
-                                    description_placeholders={"name": entry.title})
+                                    description_placeholders={"name": entry.title, "report": self._report})
 
     async def async_step_update_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         entry = self._entry()
         if user_input is not None:
             assert entry.unique_id is not None
+            self._qr_report, self._report = [], ""
             result, errors = await self._async_update(entry, _typed(entry.unique_id, user_input[CONF_AV_PASSWORD]))
             if result is not None:
                 return result
         return self.async_show_form(step_id="update_manual", data_schema=PASSWORD_SCHEMA, errors=errors,
-                                    description_placeholders={"name": entry.title, "uid": entry.unique_id or ""})
+                                    description_placeholders={"name": entry.title, "uid": entry.unique_id or "",
+                                                              "report": self._report})
 
     def _entry(self) -> ConfigEntry:
         return self._get_reauth_entry() if self.source == SOURCE_REAUTH else self._get_reconfigure_entry()
@@ -174,8 +192,8 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             del updates[CONF_MAC]                   # typed credentials carry none; keep the stored one
         return self.async_update_reload_and_abort(entry, data_updates=updates), {}
 
-    @staticmethod
-    def _decode(text: str) -> tuple[list[provision.Credentials], dict[str, str]]:
+    def _decode(self, text: str) -> tuple[list[provision.Credentials], dict[str, str]]:
+        self._qr_report, self._connect_report, self._report = report.qr_lines(text), [], ""
         try:
             return provision.cameras(text), {}
         except provision.UnsupportedModel as err:
@@ -195,17 +213,45 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             except SetupError as err:
                 _LOG.warning("the protocol module is not usable: %s", err)
                 return creds, {"base": "module_unavailable"}
+        source = "pairing QR" if self._qr_report else "typed UID and AV password"
         try:
-            dev, plain = await async_probe(self.hass, self._hub, _entry_creds(creds))
-        except AuthFailed:
-            return creds, {"base": "invalid_auth"}
-        except Unreachable:
-            return creds, {"base": "cannot_connect"}
-        except VtechError:
-            _LOG.exception("unexpected error testing the camera connection")
-            return creds, {"base": "unknown"}
-        self._model = dev.model
-        return dataclasses.replace(creds, plain=plain), {}
+            probe = await async_probe(self.hass, self._hub, _entry_creds(creds))
+        except VtechError as err:
+            self._connect_report = report.connect_lines(source=source, tried_plain=creds.plain,
+                                                        plain=getattr(err, "plain", None), error=err)
+            if isinstance(err, AuthFailed):
+                errors = {"base": "invalid_auth"}
+            elif isinstance(err, Unreachable):
+                errors = {"base": "cannot_connect"}
+            else:
+                _LOG.exception("unexpected error testing the camera connection")
+                errors = {"base": "unknown"}
+            await self._async_set_report(errors)
+            return creds, errors
+        self._connect_report = report.connect_lines(
+            source=source, tried_plain=creds.plain, plain=probe.plain, model=probe.devinfo.model,
+            firmware=probe.devinfo.firmware, path=probe.path)
+        self._model, self._report = probe.devinfo.model, ""
+        return dataclasses.replace(creds, plain=probe.plain), {}
+
+    async def _async_set_report(self, errors: dict[str, str]) -> None:
+        """Build the compatibility report the next form shows, for errors worth reporting, and log it."""
+        if not set(errors.values()) - _NO_REPORT:
+            self._report = ""
+            return
+        integration = await async_get_integration(self.hass, DOMAIN)
+        try:
+            link = await self.hass.async_add_executor_job(importlib.metadata.version, "vtech-link")
+        except importlib.metadata.PackageNotFoundError:
+            link = "not installed"
+        outcome = [f"outcome: {', '.join(sorted(set(errors.values())))}"]
+        text = report.render(f"integration {integration.version}; vtech-link {link}",
+                             [outcome, self._qr_report, self._connect_report])
+        _LOG.warning("pairing: compatibility report\n%s", text)
+        self._report = ("\n\n**Compatibility report.** It describes the pairing QR's shape and the connection "
+                        "attempt, with every value masked (each letter shown as A or a, each digit as 9), so it "
+                        "contains none of your camera's credentials. Copy it into a GitHub issue:"
+                        f"\n```\n{text}\n```")
 
 
 def _typed(uid: str, password: str) -> provision.Credentials:

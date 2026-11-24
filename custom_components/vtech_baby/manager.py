@@ -112,19 +112,28 @@ async def async_load(hass: HomeAssistant) -> Hub:
     return hub
 
 
-def _probe(hub: Hub, uid: str, authkey: str, password: str, account: str,
-           plain: bool) -> tuple[ops.DevInfo, bool]:
+@dataclass(frozen=True)
+class ProbeResult:
+    devinfo: ops.DevInfo
+    plain: bool                 # connected in plain mode: asked for, or fallen back to
+    path: str | None            # lan / p2p / relay
+
+
+def _probe(hub: Hub, uid: str, authkey: str, password: str, account: str, plain: bool) -> ProbeResult:
     s = hub.session(uid, authkey, password, account, name=f"probe {uid[-4:]}", keepalive_s=0, plain=plain)
     try:
-        return s.connect(), s.plain
+        dev = s.connect()
+        return ProbeResult(dev, s.plain, s.connection_mode())
+    except VtechError as err:
+        err.plain = s.plain     # the mode at failure, for the compatibility report
+        raise
     finally:
         s.close()
 
 
-async def async_probe(hass: HomeAssistant, hub: Hub, creds: dict[str, Any]) -> tuple[ops.DevInfo, bool]:
-    """Connect once and disconnect: the config flow's credential test. Returns the device info, and
-    whether the camera connected in plain mode (asked for, or fallen back to). Raises VtechError
-    subclasses."""
+async def async_probe(hass: HomeAssistant, hub: Hub, creds: dict[str, Any]) -> ProbeResult:
+    """Connect once and disconnect: the config flow's credential test. Raises VtechError subclasses,
+    with `plain` set to the mode the failure happened in."""
     return await hass.async_add_executor_job(
         _probe, hub, creds[CONF_UID], creds[CONF_AUTHKEY], creds[CONF_AV_PASSWORD], creds[CONF_ACCOUNT],
         creds.get(CONF_PLAIN, False))

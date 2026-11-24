@@ -1,0 +1,29 @@
+name: Camera doesn't pair, or another model
+description: A pairing QR or camera the integration doesn't handle, or a VTech model other than the RM5754HD.
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Never paste the pairing QR text, or a UID or password: they are your camera's credentials.
+        The compatibility report below contains none of them.
+  - type: input
+    id: model
+    attributes:
+      label: Camera and parent unit model
+      placeholder: e.g. RM5764HD with a 5" parent unit
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Compatibility report
+      description: The block the pairing dialog shows under the error (also in Home Assistant's log).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened
+      description: What you tried, and anything else you noticed (for example, which entities worked).

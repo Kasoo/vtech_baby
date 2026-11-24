@@ -103,7 +103,11 @@ The connect sequence and these return codes are documented in
 ## Step 4 — what to report
 
 When you add a camera, the integration detects the model and warns if it's untested; please report how
-far it got either way (GitHub issues). Useful details, none of which require the VTech app:
+far it got either way (GitHub issues). **If pairing fails, or the model is untested, the dialog shows a
+"Compatibility report"**: a block of text describing the QR's shape (version, lengths, record types) and
+the connection attempt (mode, error code), with none of your credentials in it. Paste that block into the
+issue as it is; it is also written to Home Assistant's log. Other useful details, none of which require
+the VTech app:
 
 - the model number, and whether it pairs one or two cameras to a parent unit;
 - the `--inspect` **verdict line** and each camera's mode (and, for `unknown-version`, the whole report

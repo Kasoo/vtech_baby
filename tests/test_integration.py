@@ -145,6 +145,9 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, fake):
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "camera"      # the QR form, after the menu
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: "garbage"})
     assert r["errors"] == {CONF_QR: "invalid_qr"}
+    shown = r["description_placeholders"]["report"]
+    assert "VTech compatibility report" in shown and "outcome: invalid_qr" in shown
+    assert "version: 0x81 (unknown)" in shown
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert r["title"] == "VTECH_5754_test"
@@ -161,7 +164,11 @@ async def test_untested_model_warns_then_adds(hass: HomeAssistant, fake):
     r = await start(hass)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "untested_model"
-    assert r["description_placeholders"] == {"model": "BM9999", "tested": "VTech RM5754HD"}
+    placeholders = r["description_placeholders"]
+    assert {k: placeholders[k] for k in ("model", "tested")} == {"model": "BM9999", "tested": "VTech RM5754HD"}
+    assert "outcome: untested_model" in placeholders["report"]
+    assert "camera: model BM9999" in placeholders["report"]
+    assert UID not in placeholders["report"]
     assert not hass.config_entries.async_entries(DOMAIN)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY and r["data"] == entry_data()
@@ -186,6 +193,10 @@ async def test_flow_connect_errors(hass: HomeAssistant, fake, rc, error):
     r = await start(hass)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
     assert r["errors"] == {"base": error}
+    shown = r["description_placeholders"]["report"]
+    assert f"outcome: {error}" in shown and f"code {rc}" in shown
+    assert "credentials: pairing QR" in shown and "version: 0x05" in shown
+    assert UID not in shown
 
 
 async def test_second_camera_dedupes(hass: HomeAssistant):

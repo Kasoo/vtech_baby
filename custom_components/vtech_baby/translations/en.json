@@ -11,21 +11,21 @@
       },
       "camera": {
         "title": "Camera pairing QR",
-        "description": "On the parent unit, open the camera's \"Connect Mobile Phone\" pairing QR code. Scan it with any phone QR-code reader and paste the text it shows (a long base64 string) here.",
+        "description": "On the parent unit, open the camera's \"Connect Mobile Phone\" pairing QR code. Scan it with any phone QR-code reader and paste the text it shows (a long base64 string) here.{report}",
         "data": {
           "qr": "Pairing QR text"
         }
       },
       "pick_camera": {
         "title": "Choose a camera",
-        "description": "This pairing QR holds several cameras. Choose the one to add now. To add another, add the integration again with the same QR; cameras already set up aren’t offered.",
+        "description": "This pairing QR holds several cameras. Choose the one to add now. To add another, add the integration again with the same QR; cameras already set up aren’t offered.{report}",
         "data": {
           "uid": "Camera"
         }
       },
       "manual": {
         "title": "Camera UID and password",
-        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see CREDENTIALS.md in the repository). The integration works out the security mode itself.",
+        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see CREDENTIALS.md in the repository). The integration works out the security mode itself.{report}",
         "data": {
           "uid": "Camera UID",
           "av_password": "AV password"
@@ -33,7 +33,7 @@
       },
       "untested_model": {
         "title": "Untested camera model",
-        "description": "This camera reports its model as {model}. This integration has only been tested with the {tested}, so with this camera some features may not work or may behave unexpectedly, and some may not appear at all. Submit to add it anyway, or close this dialog to cancel. If you do add it, please report how well it works, with the integration's diagnostics attached."
+        "description": "This camera reports its model as {model}. This integration has only been tested with the {tested}, so with this camera some features may not work or may behave unexpectedly, and some may not appear at all. Submit to add it anyway, or close this dialog to cancel. If you do add it, please report how well it works, with the integration's diagnostics attached.{report}"
       },
       "update": {
         "title": "New credentials for {name}",
@@ -45,14 +45,14 @@
       },
       "update_qr": {
         "title": "Re-pair {name}",
-        "description": "Scan the camera's current pairing QR code on the parent unit (\"Connect Mobile Phone\") and paste its text here. It may hold several cameras; the one for {name} is used.",
+        "description": "Scan the camera's current pairing QR code on the parent unit (\"Connect Mobile Phone\") and paste its text here. It may hold several cameras; the one for {name} is used.{report}",
         "data": {
           "qr": "Pairing QR text"
         }
       },
       "update_manual": {
         "title": "Re-pair {name}",
-        "description": "The current AV password of camera {uid}.",
+        "description": "The current AV password of camera {uid}.{report}",
         "data": {
           "av_password": "AV password"
         }
