@@ -48,9 +48,8 @@ ikm = K))` where `K` is the camera's AV password at the time of activation (`05-
 clients do not push a key separately. On receipt of `0x7ef` the camera reads its *current* AV
 password, runs that same `base62_8(HKDF-SHA256(salt = MASTER_KEY, ·))` construction (the salt is the
 same 16 bytes as the client's), registers the result as its IOTC authKey and restarts its IOTC login.
-It also enables the DTLS AV-login flag in the same step (see §5). The enhanced state is **persisted**
-(config key `PU_SUPPORT_DTLS`) and re-applied on every reboot, so the camera stays enhanced without
-a parent.
+It also enables the DTLS AV-login flag in the same step (see §5). The enhanced state **persists across
+reboots**, so the camera stays enhanced without a parent.
 
 ## 2. Preconditions
 
@@ -63,12 +62,15 @@ Check all before sending the activation IOCtrl.
 3. **`K` is a stable per-camera value**, not a factory default / pending placeholder.
    `05-provisioning.md` §Rotation describes the parent-driven case in which a Wi-Fi change rotates
    `K`; the first-time pairing in `07-wifi-pairing.md` sets `K` deliberately via SETPASSWORD, which
-   SETWIFI is not expected to change. Activation is only safe once the caller has deliberately set
+   SETWIFI is not known to change. Activation is only safe once the caller has deliberately set
    `K` and verified it holds.
 4. **An escape path is in hand.** If activation succeeds but the camera's derived authKey does not
    match `base62_8(HKDF(MASTER_KEY, K))` — for example because `K` silently rotated between the
    caller's SETPASSWORD and the activation — every client is locked out with `-68`. Recovery is a
    factory reset at the camera. Refuse to proceed without physical access to the camera.
+5. **Camera and parent support are established (§7).** The camera is known to support enhanced, and
+   either no physical parent handset is in use or the handset is known to tolerate an enhanced camera.
+   Activation cannot be probed by trying it (§7), so support must be settled beforehand.
 
 ## 3. The activation IOCtrl
 
@@ -83,7 +85,7 @@ Send IOCtrl `0x7ef` (enhanced-mode activation; VTech-private opcode, no publishe
 Await reply `0x7f0`. **Wait up to 5 seconds.** The reply's *arrival* is the success signal — any
 `0x7f0` within the timeout means activation was accepted. The body is a 4-byte `{int32 = 1}`, but a
 caller should **not** gate success on the value: treat the opcode's arrival as success and ignore the
-body (the parent does not parse it). A body other than `1` is not a failure signal.
+body (no caller is known to depend on the value). A body other than `1` is not a failure signal.
 
 | Opcode | Body | Semantics |
 |---|---|---|
@@ -160,3 +162,77 @@ An implementation of this flow should:
 5. **Print no credentials; mask values from the camera the way the integration's compatibility
    report does** (letters as `A`/`a`, digits as `9`, binary as its length) so the output can be
    pasted into a GitHub issue without leaking the owner's UID, AV password or authKey.
+
+## 7. Camera and parent-unit support
+
+Activation changes the camera for **every** client at once: once enhanced, a keyless or wrong-key
+connect is refused with `-68` and there is no automatic fall-back to plain (§1, `10-transport-session.md`).
+So before offering activation, establish that both the camera and any physical parent handset will accept
+the change.
+
+### Camera support
+The activation opcode is **ungated**: a camera that implements it acts on it unconditionally, so you
+**cannot** discover support by sending `0x7ef` — a camera that supports it would simply be activated by the
+probe. Establish support beforehand instead, by **either** of these (with neither, do not activate):
+
+- **Firmware version (read over the wire).** `DEVINFO` (`0x330` → `0x331`) returns the camera's firmware
+  version at `@32` (`70-device-info.md`), and `DEVINFO` is already the required connect prep, so the version
+  is in hand before activation with no extra call. Treat **4.2.5.9 or newer** as
+  supporting enhanced: 4.2.5.9 is confirmed, and later builds are assumed to keep it (not checked). Compare
+  the four digits numerically, most significant first. An older version is unverified.
+- **The camera was enhanced before (owner-attested).** The camera does not report this over the wire; ask
+  the owner whether this camera has ever run in enhanced mode — for instance whether its pairing QR carried a
+  **type-5** credential as opposed to a type-4 (plain) one (`05-provisioning.md`). Since §2 requires the
+  camera to be plain *now*, this means a camera that was enhanced and has since been re-paired to plain.
+
+### Parent-unit support (not directly knowable)
+After activation a physical parent handset must also connect with the authKey. A parent reaches an
+enhanced camera only when **both** hold:
+
+1. its firmware includes the authKey connect path, and
+2. the authKey it derives matches the camera's — i.e. it still holds the same AV password `K` the camera's
+   authKey was derived from (`05-provisioning.md`).
+
+If either fails the parent is refused with `-68` and, unlike a keyless client, **does not fall back to
+plain** — it is locked out until the camera is re-paired (§5).
+
+There is **no characterised opcode that reports a connected parent's capability**, and a parent handset
+cannot be queried directly — it is a client that dials the camera, not a device that accepts connections.
+Parent support therefore has to be judged from the handset itself, not probed over the wire.
+
+One behaviour is worth knowing: a parent may be capable of enhanced yet never activate it on its own — such
+a parent runs the camera in plain mode, yet still **connects to** a camera that is already enhanced (it
+presents the authKey when the camera requires one). Whether this is fixed at manufacture or varies with
+firmware version is **not confirmed**. Treat a parent on **4.2.1.2 or newer** as including the authKey
+connect path: 4.2.1.2 is confirmed, and later builds are assumed to keep it (not checked). An older version
+is unverified. The owner reads the handset's firmware version on the handset
+itself: **Menu → Help → Product Info & Support** shows "Parent Unit Version" (the handset) and "Baby Unit
+Version" (the camera, the same value `DEVINFO` returns).
+
+## 8. Offering activation as a user-facing feature
+
+Enhanced mode is worth offering, but it is one-way over the wire (§5) and affects a physical parent handset
+if one is in use. Present it plainly, not alarmingly:
+
+- **What it adds.** In plain mode the camera uses no key authentication and no DTLS: a client still needs
+  the account and AV password `K` to log in, but the IOTC session opens without a key, and the AV login and
+  IOCtrl traffic cross the LAN unencrypted, where another device on the segment can read them. Enhanced adds
+  two things — an **authKey gate** on the IOTC connect (a client without the authKey cannot open a session at
+  all) and **DTLS** on the AV channel (the login and control traffic are encrypted on the wire). (The
+  live-view media encryption is application-level and independent of the AV-channel mode; it is expected to
+  carry over to plain but has not been exercised there — `50-media-decryption.md`, `10-transport-session.md`.)
+- **The one risk to state.** If the user still uses a **physical parent handset** whose firmware lacks the
+  authKey connect path, or that no longer holds the camera's current AV password, enabling enhanced will stop
+  that handset connecting until the camera is re-paired. A parent on **4.2.1.2 or newer**
+  includes the authKey path (§7); such a handset that still holds the camera's current AV password is expected
+  to keep working (the end-to-end case has not been observed). An older version is unverified — neither
+  confirmed to work nor known to fail. If there is no physical handset in use, there is nothing to lock out.
+- **Show the recovery first.** Before the user proceeds, give them the way back: enhanced is cleared only
+  by **re-pairing the camera** — the manufacturer's factory-reset / pair gesture, then re-provisioning
+  (`07-wifi-pairing.md`); a pairing-mode SETPASSWORD returns the camera to plain (§5). Confirm they have the
+  physical access to do this before activating.
+- **Gate the offer.** Activate only when §2 holds and the camera satisfies a §7 support signal — its
+  firmware reads **4.2.5.9 or newer** over the wire, or the owner confirms it was enhanced before. For the parent, the
+  owner confirms **either** that no physical handset is in use **or** that the handset's "Parent Unit Version"
+  (Menu → Help → Product Info & Support, §7) is **4.2.1.2 or newer**; any other case is an explicit opt-in to the
+  lockout risk. Always behind an explicit confirmation (§6).

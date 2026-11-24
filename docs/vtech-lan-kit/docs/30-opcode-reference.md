@@ -61,7 +61,7 @@ anyone in the room can see when the camera is being watched.
 |---|---|---|---|
 | `0x715` → `0x716` | SET | 8B, `int@4` = mode | **0 = Auto, 1 = On (forces night/IR even in a lit room), 2 = Off.** Ack `0x716`: `int@0`=1 (success). Applying a mode briefly drops video while the ISP/IR-cut reconfigures (set, wait ~6–8 s, then stream). |
 | `0x713` → `0x714` | GET | 4B `0` | Reply `int@4` = current mode (same enum). |
-| `0x785` | push | 4B | **Current day/night STATE**: `int@0` = 1 (night/IR active) or 0 (day). Distinct from the mode setting: mode Auto resolves to a state based on ambient light. |
+| `0x785` | push | 4B | `IOTYPE_VTECH_DAYNIGHTMODE_NOTIFY`. **Current day/night STATE**: `int@0` = 1 (night/IR active) or 0 (day). Distinct from the mode setting: mode Auto resolves to a state based on ambient light. |
 
 ### Video resolution
 
