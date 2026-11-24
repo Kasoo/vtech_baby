@@ -56,15 +56,23 @@ camera on the target network, plain mode, AV password K
 ## 2. Preconditions
 
 - **Physical camera, in pairing mode.** The user-manual gesture to raise the SoftAP in pairing mode
-  (pair button press-and-hold or factory-reset path) is outside the wire protocol.
+  (pair button press-and-hold or factory-reset path) is outside the wire protocol. Confirmed from the
+  camera firmware: the camera enters pairing/SoftAP mode on two camera-local conditions — its stored
+  AV password is still the `26801544` default (fresh / factory-reset), or it fails to (re)join its
+  configured Wi-Fi for a timeout period (connection-loss fallback). **A client cannot drive a
+  provisioned camera into pairing mode over the wire** — so this flow requires either a fresh/reset
+  camera (physical gesture) or, for a camera already on a network, knowledge of its current AV
+  password (SETPASSWORD then works without pairing mode — §4.3).
 - **Wi-Fi interface on the client** that can scan for and associate to a WPA2-PSK network, and that
   the caller is willing to move off the current association for the duration of the exchange.
 - **The camera's UID.** For a product that ships a pairing QR physically (sticker / box / in the
   device's factory-reset QR), the UID is the QR's UID field (TLV type 3 in a version-5 QR; the
   third field in a version-1 QR — see `05-provisioning.md`). Whether the camera's UID can be
   learned by issuing a LAN-search broadcast on `192.168.71.0/24` after joining the SoftAP (the
-  camera answers LAN search on UDP 32762 — `10-transport-session.md`) is **not characterised**, so
-  take the UID as a required input and do not depend on discovery.
+  camera answers LAN search on UDP 32762 — `10-transport-session.md`) is **likely but not confirmed
+  live**: the camera re-runs its IOTC init (device-name/listen) on pairing entry and keeps
+  `IOTC_Set_LanSearchPort(32762)` set, so it should answer LAN search on the SoftAP subnet the same
+  way it does on the home LAN. Still take the UID as a required input and do not depend on discovery.
 
 ## 3. Finding and joining the SoftAP
 
@@ -241,9 +249,11 @@ SoftAP and tries to join — the TUTK session is lost at that point; verify conn
 defaults. (`VTECH` / `12345Qwert` is the camera's built-in default AP credential pair.) Avoid these
 values as a real target SSID/PSK.
 
-If the camera fails to join the target network (bad PSK, no coverage, DHCP failure), its recovery
-behaviour is **not characterised**. Treat the handoff as one-shot; recovery is a factory reset at
-the camera.
+If the camera fails to join the target network (bad PSK, no coverage, DHCP failure), it **falls back
+to pairing/SoftAP mode** after a retry timeout (confirmed from the camera firmware: a monitor thread
+reverts to SoftAP when it cannot (re)join). So a failed handoff is recoverable — the camera comes
+back up on its `VTECH_XXXX_yyyy` SoftAP and the exchange can be retried — rather than requiring a
+factory reset. (A reset is still the way to return a *successfully-joined* camera to pairing.)
 
 ## 5. After the handoff
 
@@ -265,16 +275,17 @@ rather than assume `K` is unchanged.
 
 ## 7. What is not characterised
 
-- Pairing-mode entry gesture (user-manual, outside the wire protocol). *(The camera raises its
-  SoftAP while its stored AV password is still the `26801544` default — confirmed from firmware —
-  but the physical gesture that triggers a reset into that state is out of scope here.)*
+- The physical pairing gesture itself (which button/hold resets the camera into the unprovisioned
+  state) — a hardware detail outside the wire protocol. *(The firmware conditions that then raise the
+  SoftAP — default password, or connection-loss fallback — are characterised, §2.)*
 - Whether an already-paired parent handset self-heals after SETPASSWORD.
-- Camera recovery behaviour when it cannot join the target network (the `0x343` receipt is sent
-  before the join is attempted, §4.4).
 - Camera's rate-limit / lockout behaviour on repeated failed `oldpasswd` attempts.
-- Whether the camera's UID can be learned via LAN-search on the SoftAP subnet.
+- Live confirmation that the UID is LAN-search-discoverable on the SoftAP subnet (§2 — expected from
+  the firmware's listen path, not yet run live).
 - Status-LED behaviour during pairing and after SETWIFI.
 
 Now characterised from the camera firmware (no longer open): factory `oldpasswd` = `26801544`
 (§4.2); `0x343` body (`result=0`, sent pre-join, §4.4); `channel` default 6 and range 1–14 (§4.4);
-`mode=0`/`enctype=0` autodetect behaviour (§4.4).
+`mode=0`/`enctype=0` autodetect behaviour (§4.4); SoftAP/pairing entry conditions and the fact a
+client cannot force pairing over the wire (§2); recovery when the camera cannot join — it falls back
+to its SoftAP (§4.4).
