@@ -9,12 +9,14 @@ no documented IOCtrl to deactivate authKey, and whether a factory reset clears t
 unverified.
 
 > **Scope of evidence for this doc.** The activation call in §3 has **not** been run end-to-end
-> against this family: the request opcode, body size, response opcode and success-timeout are
-> specified against the protocol, but no camera-side acceptance of `0x7ef` from a non-parent
-> client has been observed. The mode distinction and connect result codes in §1 are the ones
-> `10-transport-session.md` already specifies and have been seen live in both modes for the usual
-> connect/AV-login path. Every individual "not characterised" marker below flags material that is
-> more specifically unverified.
+> against this family from a non-parent client. However, the **camera-side handler for `0x7ef` has
+> now been reverse-engineered from the camera's own firmware** (`vt_cam` v4.2.5.9; see the camera
+> project's `firmware_recon/CAM_FW_SECURITY_RE.md`), so what the camera does on receipt — and the
+> authKey it ends up expecting — is **confirmed from code**, not inferred. What remains unobserved
+> is only whether *this* re-paired camera accepts the call live (it ran enhanced before, so it
+> supports it). The mode distinction and connect result codes in §1 match `10-transport-session.md`
+> and have been seen live in both modes. Markers below distinguish code-confirmed facts from the
+> few items still unverified.
 
 > **Precautions.** Activation is state-changing and partially unverified camera-side (§5). A
 > mismatch between the authKey the camera derives and the one the caller expects locks every
@@ -46,7 +48,13 @@ After activation (**enhanced** camera):
 The authKey the camera will accept after activation is `base62_8(HKDF-SHA256(salt = MASTER_KEY,
 ikm = K))` where `K` is the camera's AV password at the time of activation (`05-provisioning.md`
 §authKey derivation). The camera derives its own expected authKey from its current AV password;
-clients do not push a key separately.
+clients do not push a key separately. **Confirmed from the camera firmware**: the `0x7ef` handler
+reads the camera's *current* AV password and runs the identical `base62_8(HKDF-SHA256(salt =
+MASTER_KEY, ·))` construction (the salt is the same 16 bytes as the client's, stored XOR-0x8c
+obfuscated in the binary), then registers the result with the SDK and restarts its IOTC login. It
+also enables the DTLS AV-login flag in the same step (see §5). The enhanced state is **persisted**
+(config key `PU_SUPPORT_DTLS`) and re-applied on every reboot, so the camera stays enhanced without
+a parent.
 
 ## 2. Preconditions
 
@@ -76,13 +84,13 @@ Send IOCtrl `0x7ef` (enhanced-mode activation; VTech-private opcode, no publishe
 |---|---|---|---|
 | `@0x00` | 20 B | `payload` (meaning not characterised) | `0x00` × 20. |
 
-Await reply `0x7f0`. **Wait up to 5 seconds.** The reply body's layout and meaning are **not
-characterised**; the reply's arrival is the success signal. Any reply with opcode `0x7f0`
-arriving within the timeout is a success.
+Await reply `0x7f0`. **Wait up to 5 seconds.** The reply's arrival is the success signal — any
+`0x7f0` within the timeout is a success. From the camera firmware the body is a **4-byte
+`{int32 = 1}`**; a caller need not parse it (the parent does not).
 
 | Opcode | Body | Semantics |
 |---|---|---|
-| `0x7f0` | present, contents not characterised | arrival within 5 s = activation accepted |
+| `0x7f0` | 4 bytes, `int32 = 1` | arrival within 5 s = activation accepted |
 
 If no `0x7f0` arrives within 5 s, activation is deemed failed. The camera's state at this point is
 **not characterised** — treat it as potentially partially-changed and run the §4 verification
@@ -116,13 +124,18 @@ Decision ladder:
 
 ## 5. Notes
 
-- **No deactivation opcode is documented.** The `0x7ef` body is 20 zero bytes; no variant of `0x7ef`
-  with a non-zero body is specified.
-- **`0x7ef` and DTLS.** Activation enables both authKey-gated IOTC connect and DTLS AV login on
-  `security_mode = 1`. A camera that accepts an enhanced connect also accepts the DTLS login.
-  Whether the two can be enabled separately is **not characterised**.
-- **Idempotence.** The result of repeating `0x7ef` against an already-enhanced camera is **not
-  characterised**. Gate the call behind the §2.1 plain check and do not re-send after success.
+- **No deactivation opcode exists.** The `0x7ef` body is 20 zero bytes (genuinely ignored by the
+  camera — no field is read); no variant with a non-zero body exists. The only route back to plain is
+  a factory reset / re-pair at the camera: a SETPASSWORD issued while the camera is in pairing mode
+  clears its enhanced flag (confirmed in the camera firmware), which is what a QR re-pair does.
+- **`0x7ef` and DTLS.** Activation enables **both** the authKey-gated IOTC connect **and** the DTLS AV
+  login (`security_mode = 1`) in one step — confirmed in the camera firmware: the activation handler
+  derives/registers the authKey *and* sets the DTLS flag together. Internally they are separate flags,
+  but there is **no wire opcode to enable only one**, so a camera that accepts an enhanced connect also
+  accepts the DTLS login.
+- **Idempotence.** Repeating `0x7ef` against an already-enhanced camera is **benign**: the handler
+  re-derives the authKey from the same current AV password and re-registers the same value (it rotates
+  nothing). Still, gate the call behind the §2.1 plain check and do not re-send after success.
 - **Interaction with Wi-Fi changes.** A Wi-Fi change that rotates `K` (`05-provisioning.md`
   §Rotation; `90-ha-runtime.md` error ladder) changes the derived authKey. Whether a
   previously-enhanced camera remains enhanced across such a rotation is **not characterised**.
