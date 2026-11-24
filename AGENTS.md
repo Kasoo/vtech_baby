@@ -54,9 +54,11 @@ Supporting tools in `docs/vtech-lan-kit/client/`:
   (`-68` = reachable but wrong credentials; `-13` = not reachable; AV-layer refusal = account/password).
 
 Keep all of this in pure protocol + own-camera terms: never add guidance that reasons from, or asks a
-user to inspect, the VTech app. (The cloud helper, `CREDENTIALS.md`, is the one place that involves the
-user's VTech account, by their choice; keep it out of the compatibility guide and the integration.) Add a
-new QR version to the kit spec only once it is actually characterised from a real example.
+user to inspect, the VTech app. This binds the compatibility guide, the integration and the agents that
+work on them; protocol research for the kit may use any source (see "Facts, not derivations"). (The
+cloud helper, `CREDENTIALS.md`, is the one place that involves the user's VTech account, by their
+choice; keep it out of the compatibility guide and the integration.) Add a new QR version to the kit
+spec only once it is actually characterised from a real example.
 
 ## Rules
 
@@ -101,7 +103,9 @@ new QR version to the kit spec only once it is actually characterised from a rea
   the same change.
 - **Facts, not derivations.** The kit and the code comments state what the protocol is and how the
   camera behaves, never how it was found: no sources, tools, captures, dates or references to private
-  notes. Where something is unknown or unconfirmed, say so in words.
+  notes. Research behind the kit may draw on any source, the VTech app and camera firmware included;
+  the rule is that the docs never cite or describe it. Where something is unknown or unconfirmed, say
+  so in words.
 
 ### The camera is a live baby monitor
 - **Anything that makes light or sound at the camera needs the owner present.** That covers the
