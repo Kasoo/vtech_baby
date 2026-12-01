@@ -11,9 +11,9 @@ SoftAP (`07-wifi-pairing.md` §2) — potentially after a Wi-Fi outage followed 
 
 > **Run on a real camera from a non-parent client.** A plain RM5754HD on firmware 4.2.5.9 answered
 > `0x7ef` with `0x7f0` `{int32 = 1}` in well under a second. The §4 verify then connected with the
-> authKey derived from the camera's current AV password, and the DTLS AV login succeeded. Two things are
-> still unobserved: a physical parent handset making a fresh connection to the camera after activation
-> (§7), and the re-pair that returns an enhanced camera to plain (§5). The mode distinction and connect
+> authKey derived from the camera's current AV password, and the DTLS AV login succeeded. A 4.2.1.2
+> parent handset, power-cycled afterwards, connected to the activated camera on its own (§7). The re-pair
+> that returns an enhanced camera to plain (§5) is still unobserved. The mode distinction and connect
 > result codes in §1 have been seen live in both modes.
 
 > **Precautions.** Activation is state-changing and one-way over the wire (§5). A mismatch
@@ -206,7 +206,8 @@ One behaviour is worth knowing: a parent may be capable of enhanced yet never ac
 a parent runs the camera in plain mode, yet still **connects to** a camera that is already enhanced (it
 presents the authKey when the camera requires one). Whether this is fixed at manufacture or varies with
 firmware version is **not confirmed**. Treat a parent on **4.2.1.2 or newer** as including the authKey
-connect path: 4.2.1.2 is confirmed, and later builds are assumed to keep it (not checked). An older version
+connect path: a 4.2.1.2 handset that never activated a camera itself connected to an activated camera after a
+power cycle, and later builds are assumed to keep it (not checked). An older version
 is unverified. The owner reads the handset's firmware version on the handset
 itself: **Menu → Help → Product Info & Support** shows "Parent Unit Version" (the handset) and "Baby Unit
 Version" (the camera, the same value `DEVINFO` returns).
@@ -226,8 +227,8 @@ if one is in use. Present it plainly, not alarmingly:
 - **The one risk to state.** If the user still uses a **physical parent handset** whose firmware lacks the
   authKey connect path, or that no longer holds the camera's current AV password, enabling enhanced will stop
   that handset connecting until the camera is re-paired. A parent on **4.2.1.2 or newer**
-  includes the authKey path (§7); such a handset that still holds the camera's current AV password is expected
-  to keep working (the end-to-end case has not been observed). An older version is unverified — neither
+  includes the authKey path (§7); such a handset that still holds the camera's current AV password keeps
+  working, including after a power cycle. An older version is unverified — neither
   confirmed to work nor known to fail. If there is no physical handset in use, there is nothing to lock out.
 - **Show the recovery first.** Before the user proceeds, give them the way back: enhanced is cleared only
   by **re-pairing the camera** — the manufacturer's factory-reset / pair gesture, then re-provisioning
