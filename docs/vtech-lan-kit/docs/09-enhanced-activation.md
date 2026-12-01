@@ -9,12 +9,14 @@ only by re-entering pairing mode and taking a fresh SETPASSWORD, which clears th
 that happens on a factory-reset re-pair, and — because the connection-loss fallback also raises the
 SoftAP (`07-wifi-pairing.md` §2) — potentially after a Wi-Fi outage followed by a SETPASSWORD.
 
-> **Not yet run end-to-end.** The activation call in §3 has not been exercised live from a non-parent
-> client. The camera-side effect of `0x7ef` — the authKey it ends up expecting and the DTLS flag it
-> sets — is specified here; what remains unobserved is whether a camera accepts the call live. The
-> mode distinction and connect result codes in §1 have been seen live in both modes.
+> **Run on a real camera from a non-parent client.** A plain RM5754HD on firmware 4.2.5.9 answered
+> `0x7ef` with `0x7f0` `{int32 = 1}` in well under a second. The §4 verify then connected with the
+> authKey derived from the camera's current AV password, and the DTLS AV login succeeded. Two things are
+> still unobserved: a physical parent handset making a fresh connection to the camera after activation
+> (§7), and the re-pair that returns an enhanced camera to plain (§5). The mode distinction and connect
+> result codes in §1 have been seen live in both modes.
 
-> **Precautions.** Activation is state-changing and has not been run end-to-end (§5). A mismatch
+> **Precautions.** Activation is state-changing and one-way over the wire (§5). A mismatch
 > between the authKey the camera derives and the one the caller expects locks every subsequent client
 > out with `-68`; recovery is to re-pair the camera (factory reset, or the connection-loss fallback)
 > so a SETPASSWORD can return it to plain (§5, `07-wifi-pairing.md`). Whether any status LED on the

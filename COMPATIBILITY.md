@@ -8,8 +8,9 @@ the checks here, and nothing here inspects the VTech app.
 
 > **Status — version-1 QRs (e.g. RM5764HD / RM7766).** Some models emit a version-1 pairing QR. Its
 > 8-character field is the AV password of a **plain-mode** camera, which connects with no authKey, so the
-> QR provisions it directly. The integration supports this from version 0.4.0. Whether a
-> camera with a version-1 QR can instead be in enhanced mode is unconfirmed. Step 1 below tells you which
+> QR provisions it directly. The integration supports this from version 0.4.0. A camera listed in a
+> version-1 QR can also be in enhanced mode, if something other than its handset switched it. The field is
+> still its AV password, and the authKey is derived from it. Step 1 below tells you which
 > format your model uses.
 
 There are two independent questions:
@@ -92,7 +93,7 @@ What the result tells you:
 | Result | Meaning |
 |---|---|
 | **connect ok + AV ok** | The transport and both auth layers work. Your model is a strong candidate; add it in Home Assistant and see which features respond (Step 4). |
-| **connect `-68`** (wrong/absent authKey) | The camera is reachable and resolved the UID, but rejected the authKey. The **transport is compatible**; the **credentials are the problem** — a stale key (re-provision from a fresh QR). |
+| **connect `-68`** (wrong/absent authKey) | The camera is reachable and resolved the UID, but rejected the authKey. The **transport is compatible**. After a keyless (`--plain`) connect, the camera is in enhanced mode: try again without `--plain`, deriving the authKey from the same password. After an authKey connect, the **credentials are the problem** — a stale key (re-provision from a fresh QR). |
 | **connect `-69`** | The camera does not use key authentication: it is a **plain**-mode camera. Connect without an authKey (`--plain`, or provision from the QR, which sets `VTECH_PLAIN=1` for it). |
 | **connect `-13`** (timeout) | No answer in time. Usually the camera isn't on this host's LAN segment, is still booting, or the LAN search didn't reach it. This is a **reachability** result, not a credentials one. |
 | **connect ok, AV refused** | The IOTC session came up but the AV layer rejected the account/password. The authKey was accepted but the AV account or password differs — for an untested model the AV account may not be `admin`. |

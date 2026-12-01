@@ -25,10 +25,13 @@ both the IOTC connect and the AV login:
   and the AV login runs in plain security mode (`security_mode = 0`). The only per-camera secret is the AV
   password.
 
-**Selecting the mode — from the QR.** The pairing QR encodes each camera's mode (`05-provisioning.md`): a
-**version-1 QR is plain** (connect with no authKey, plain login, the QR token as the AV password); a
-**version-5 QR with a type-5 credential is enhanced** (authKey + DTLS), and a **type-4 credential is plain**. Pick
-the connect path from the QR; no probing is needed.
+**Selecting the mode — from the QR, then the result code.** The pairing QR suggests each camera's mode
+(`05-provisioning.md`): a **version-1 QR reads as plain** (connect with no authKey, plain login, the QR token as
+the AV password); a **version-5 QR with a type-5 credential is enhanced** (authKey + DTLS), and a **type-4
+credential reads as plain**. The tag records the issuing handset's view, not the camera's current mode: a camera
+switched to enhanced by another client (`09-enhanced-activation.md`) can still be listed as plain. So start in
+the suggested mode and switch on refusal. `-69` to an authKey connect means connect plain. `-68` to a keyless
+connect means connect enhanced, with the authKey derived from the same AV password.
 
 **The IOTC connect result code** (in the camera's long connect reply): **1 or 7 = proceed** (identical for both
 modes — it does not identify the mode); **5 = wrong or absent key** for an enhanced camera (surfaces as `-68`);

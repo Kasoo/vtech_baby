@@ -62,8 +62,18 @@ The UID (type 3) and the AV password (type 4 or 5) are the credentials carried b
 
 **The credential type encodes the per-camera security mode.** A password under **type 5** means the camera is
 enhanced (connect with the derived authKey, DTLS AV login); a password under **type 4** means it is plain
-(connect with no authKey, plain AV login). A version-1 QR is always plain. So a client can select the connect
-mode (`10-transport-session.md`) from the QR directly, per camera, with no probing.
+(connect with no authKey, plain AV login). A version-1 QR carries no type and reads as plain.
+
+**The tag is a hint, not the camera's mode.** It records whether the handset that issued the QR switched the
+camera to enhanced itself, not the camera's current mode. A camera switched to enhanced some other way (by
+a client sending `0x7ef`, `09-enhanced-activation.md`) is still listed under type 4, or in a version-1 QR,
+by a handset that never switches cameras itself. The password is the camera's AV password either way. So
+connect in the mode the QR suggests, and on refusal try the other mode with the same password
+(`10-transport-session.md`):
+- **`-69`** to an authKey connect: the camera is plain. Connect with no authKey.
+- **`-68`** to a keyless connect: the camera is enhanced. Connect with
+  `authKey = base62_8(HKDF(MASTER_KEY, K))` and a DTLS AV login.
+- **`-68`** to an authKey connect: a wrong `K`. The other mode won't help; get current credentials.
 
 ## Other QR formats
 
@@ -84,9 +94,9 @@ envelope (same app-wide key and IV), differing in the header and the payload sha
     from the QR alone: UID (field 3) plus AV password (field 4), account `admin`, and **no authKey** (plain
     mode uses none). Connect per `10-transport-session.md`'s plain path. Each time the camera's security key
     is regenerated, a new QR is issued and the previous `token` stops working.
-  - Whether a camera with a **version-1 QR can instead be in enhanced mode** (so the `token` is not the working
-    AV password and the real credentials come from the cloud device list, `06-cloud-credentials.md`) is
-    **unconfirmed**. Treat a version-1 QR as a plain camera. The UID is valid either way.
+  - A camera in a version-1 QR **can be in enhanced mode** (see "The tag is a hint" above). The `token` is
+    still its AV password: derive the authKey from it and connect enhanced when a keyless connect is refused
+    with `-68`.
   Multiple cameras: a version-1 QR holds one or more 4-field records (field count a multiple of 4), each with
   its own UID. The leading `idx` field's meaning
   is **unknown** — a single-camera QR has carried `idx = 1` regardless of the camera's slot on the parent — so a
