@@ -82,7 +82,9 @@ blocked in the SDK doesn't stall other Python threads. SDK calls must still neve
 | `AV_ER_INVALID_ARG` (`-20000`) on a receive | The channel index is no longer valid (the channel was stopped) | Treat as session gone; reconnect. |
 
 For a **plain**-mode camera (no key authentication, no DTLS; `10-transport-session.md`), connect **without** an
-authKey — a plain camera is identified by its pairing QR (`05-provisioning.md`), so this is known in advance.
+authKey. The pairing QR suggests the mode in advance (`05-provisioning.md`). It can list an enhanced camera as plain,
+so a keyless connect refused with `-68` means the camera is enhanced: reconnect with the authKey derived from the
+same AV password.
 Presenting an authKey to a plain camera returns `IOTC_ER_DEVICE_NOT_USE_KEY_AUTHENTICATION` (`-69`) persistently;
 if that happens, drop the authKey and reconnect keyless rather than retrying with the key. Start the AV channel
 in plain mode (`security_mode = 0`); the AV password comes from the QR, and a wrong AV password is an explicit

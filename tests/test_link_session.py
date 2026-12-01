@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from vtech_lan import ops
+from vtech_lan import ops, provision
 from vtech_lan.errors import (
     AuthFailed,
     AuthUnanswered,
@@ -671,12 +671,42 @@ def test_no_key_auth_falls_back_to_plain_once():
     s.connect()
     assert s.plain and [(c["plain"], c["authkey"]) for c in module.connects] == [(False, "k3yAuth8"), (True, "")]
     s.close()
-    # Asked for plain and refused: no second try.
+    # Any other refusal: no second try.
     module = FakeLinkModule()
-    s = LinkSession(module, "UID", "", "pw", plain=True, recv_timeout_ms=20, request_timeout_s=1, keepalive_s=0)
+    module.connect_error = LinkError("iotc_rejected", "auth_key", -68)
+    s = LinkSession(module, "UID", "k3yAuth8", "pw", recv_timeout_ms=20, request_timeout_s=1, keepalive_s=0)
     with pytest.raises(AuthFailed):
         s.connect()
     assert len(module.connects) == 1
+
+
+def test_auth_key_required_switches_to_enhanced_once():
+    """Asked for plain, the camera wants a key: connect enhanced with the key derived from the password."""
+    module = FakeLinkModule()
+    s = LinkSession(module, "UID", "", "pw", plain=True, recv_timeout_ms=20, request_timeout_s=1, keepalive_s=0)
+    s.connect()
+    key = provision.derive_authkey("pw")
+    assert not s.plain and s.authkey == key
+    assert [(c["plain"], c["authkey"]) for c in module.connects] == [(True, ""), (False, key)]
+    s.close()
+    # Refused again with the derived key (a wrong password): no third try.
+    module = FakeLinkModule()
+    module.connect = _refuse_all(module.connect)
+    s = LinkSession(module, "UID", "", "pw", plain=True, recv_timeout_ms=20, request_timeout_s=1, keepalive_s=0)
+    with pytest.raises(AuthFailed):
+        s.connect()
+    assert [c["plain"] for c in module.connects] == [True, False]
+
+
+def _refuse_all(connect):
+    """A camera keyed to another password: every connect is refused with -68, after being recorded."""
+    def refuse(*args, **kw):
+        try:
+            connect(*args, **kw)
+        except LinkError:
+            pass
+        raise LinkError("iotc_rejected", "auth_key", -68)
+    return refuse
 
 
 def test_enhanced_connect_works_with_a_module_without_plain():

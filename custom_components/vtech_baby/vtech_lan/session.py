@@ -25,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, NamedTuple
 
-from . import ops
+from . import ops, provision
 from .errors import ProtocolError, RequestTimeout, SessionGone, VtechError, from_link, is_panic
 
 _LOG = logging.getLogger(__name__)
@@ -391,20 +391,31 @@ class LinkSession(SessionBase):
 
     @property
     def plain(self) -> bool:
-        """The session connects in plain mode: asked for, or fallen back to by `_open`."""
+        """The session connects in plain mode: asked for, or switched to by `_open`."""
         return self._plain
+
+    @property
+    def authkey(self) -> str:
+        """The authKey an enhanced session connects with; derived by `_open` when it switched to enhanced."""
+        return self._authkey
 
     def _open(self) -> None:
         try:
             try:
                 self.link = self._connect()
             except self._module.LinkError as e:
-                if self._plain or (getattr(e, "kind", ""), getattr(e, "detail", "")) != ("iotc_rejected",
-                                                                                         "no_key_auth"):
+                refusal = (getattr(e, "kind", ""), getattr(e, "detail", ""))
+                if not self._plain and refusal == ("iotc_rejected", "no_key_auth"):
+                    # The camera doesn't use key authentication: connect without a key.
+                    _LOG.info("%s: camera doesn't use key authentication; connecting in plain mode", self.name)
+                    self._plain = True
+                elif self._plain and refusal == ("iotc_rejected", "auth_key"):
+                    # The camera requires a key: it is enhanced, and its key derives from the same password.
+                    _LOG.info("%s: camera requires key authentication; connecting in enhanced mode", self.name)
+                    self._plain = False
+                    self._authkey = self._authkey or provision.derive_authkey(self._password)
+                else:
                     raise
-                # The camera doesn't use key authentication: it is a plain camera, so connect without a key.
-                _LOG.info("%s: camera doesn't use key authentication; connecting in plain mode", self.name)
-                self._plain = True
                 self.link = self._connect()
         except self._module.LinkError as e:
             raise from_link(e, "connect") from None

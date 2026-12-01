@@ -115,7 +115,8 @@ async def async_load(hass: HomeAssistant) -> Hub:
 @dataclass(frozen=True)
 class ProbeResult:
     devinfo: ops.DevInfo
-    plain: bool                 # connected in plain mode: asked for, or fallen back to
+    plain: bool                 # connected in plain mode: asked for, or switched to
+    authkey: str                # the key an enhanced connect used ("" when plain)
     path: str | None            # lan / p2p / relay
 
 
@@ -123,7 +124,7 @@ def _probe(hub: Hub, uid: str, authkey: str, password: str, account: str, plain:
     s = hub.session(uid, authkey, password, account, name=f"probe {uid[-4:]}", keepalive_s=0, plain=plain)
     try:
         dev = s.connect()
-        return ProbeResult(dev, s.plain, s.connection_mode())
+        return ProbeResult(dev, s.plain, "" if s.plain else s.authkey, s.connection_mode())
     except VtechError as err:
         err.plain = s.plain     # the mode at failure, for the compatibility report
         raise
@@ -325,12 +326,14 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
             raise SessionGone("session lost while reading the camera's state", call="connect")
         self.session, self.failures, self.last_error, self._auth_unanswered = session, 0, None, 0
         _LOG.info("%s: connected via %s (%s)", self.name, state.connection_mode, state.devinfo)
-        if session.plain and not self.config_entry.data.get(CONF_PLAIN, False):
-            # The camera turned out to be plain: connect that way from the start next time.
-            _LOG.warning("%s: the camera doesn't use key authentication; it is set up as a plain camera now",
-                         self.name)
-            self.hass.config_entries.async_update_entry(
-                self.config_entry, data={**self.config_entry.data, CONF_PLAIN: True})
+        if session.plain != self.config_entry.data.get(CONF_PLAIN, False):
+            # The camera is in the other security mode: connect that way from the start next time.
+            mode = "plain" if session.plain else "enhanced"
+            _LOG.warning("%s: the camera is in %s mode; it is set up that way now", self.name, mode)
+            data = {**self.config_entry.data, CONF_PLAIN: session.plain}
+            if not session.plain:
+                data[CONF_AUTHKEY] = session.authkey
+            self.hass.config_entries.async_update_entry(self.config_entry, data=data)
         # The credentials work: withdraw any reauth prompt still open.
         for flow in self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}):
             self.hass.config_entries.flow.async_abort(flow["flow_id"])

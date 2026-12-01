@@ -98,8 +98,9 @@ def entry_data(qr=QR):
             CONF_AUTHKEY: c.authkey, CONF_MAC: c.mac, CONF_PLAIN: c.plain}
 
 
-async def setup_entry(hass, **kw) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title="VTECH_5754_test", unique_id=UID, data=entry_data(), version=2, **kw)
+async def setup_entry(hass, data=None, **kw) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, title="VTECH_5754_test", unique_id=UID, data=data or entry_data(),
+                            version=2, **kw)
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -318,6 +319,49 @@ async def test_a_camera_without_key_authentication_falls_back_to_plain(hass: Hom
     fake.kill()
     await wait_until(lambda: len(fake.connects) == 3)
     assert fake.connects[-1]["plain"] is True                     # straight to plain from now on
+    await unload(hass, entry)
+
+
+async def test_a_plain_entry_whose_camera_requires_a_key_switches_to_enhanced(hass: HomeAssistant, fake):
+    """A plain entry whose camera refuses a keyless connect (-68) connects enhanced, with the key derived from
+    its password, and is stored so."""
+    data = {**entry_data(), CONF_PLAIN: True, CONF_AUTHKEY: ""}
+    entry = await setup_entry(hass, data=data)
+    assert entry.state is ConfigEntryState.LOADED
+    key = provision.derive_authkey(data[CONF_AV_PASSWORD])
+    assert [(c["plain"], c["authkey"]) for c in fake.connects] == [(True, ""), (False, key)]
+    assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, key)
+    assert hass.states.get(f"sensor.{P}_security_mode").state == "enhanced"
+    fake.kill()
+    await wait_until(lambda: len(fake.connects) == 3)
+    assert (fake.connects[-1]["plain"], fake.connects[-1]["authkey"]) == (False, key)   # enhanced from now on
+    await unload(hass, entry)
+
+
+async def test_v1_qr_adds_an_enhanced_camera(hass: HomeAssistant, fake):
+    """A handset can list an enhanced camera in a version-1 QR: the flow finds it enhanced."""
+    r = await add(hass, make_v1_qr(V1_CAMERAS[:1]))
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    key = provision.derive_authkey("Tok3nAB1")
+    assert (r["data"][CONF_PLAIN], r["data"][CONF_AUTHKEY]) == (False, key)
+    await hass.async_block_till_done()
+    assert r["result"].state is ConfigEntryState.LOADED
+    assert (fake.connects[-1]["plain"], fake.connects[-1]["authkey"]) == (False, key)
+    await unload(hass, r["result"])
+
+
+async def test_reauth_from_a_v1_qr_of_an_enhanced_camera(hass: HomeAssistant, fake):
+    fake.fail_connect(-68)
+    entry = await setup_entry(hass)
+    fake.heal()
+    r = await update_flow(hass, await entry.start_reauth_flow(hass))
+    r = await hass.config_entries.flow.async_configure(
+        r["flow_id"], {CONF_QR: make_v1_qr([("VTECH_5754_test", UID, "Tok3nZZ9")])})
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert (entry.data[CONF_AV_PASSWORD], entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (
+        "Tok3nZZ9", False, provision.derive_authkey("Tok3nZZ9"))
+    assert entry.state is ConfigEntryState.LOADED
     await unload(hass, entry)
 
 

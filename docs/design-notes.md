@@ -26,12 +26,14 @@ and the known issues.
 - **`vtech-link` comes from PyPI** (decided 2026-11-06): HACS installs one zip on every host and pip picks
   the wheel for the arch and libc, so no binaries live in git. In a container, Home Assistant installs
   requirements into the container, so it fetches the wheel again each time the container is recreated.
-- **The security mode comes from the pairing QR** (2026-11). A version-5 credential of type 5 is an
-  enhanced camera (authKey + DTLS), type 4 and every version-1 record a plain one (no authKey, no
-  DTLS); the entry stores it as `plain` (absent = enhanced, so older entries need no migration). A
-  camera that answers "no key authentication" (`-69`) when given a key is connected again at once in
-  plain mode (`LinkSession._open`), and the manager rewrites its entry as plain. The opposite (a plain
-  entry whose camera wants a key) is a `-68` and goes to reauth like rotated credentials.
+- **The security mode starts from the pairing QR and is settled by the camera** (2026-11, both ways
+  2026-12). A version-5 credential of type 5 reads as enhanced (authKey + DTLS), type 4 and every
+  version-1 record as plain (no authKey, no DTLS); the entry stores it as `plain` (absent = enhanced, so
+  older entries need no migration). The tag is only a hint: a handset that never switches cameras to
+  enhanced lists an enhanced camera as plain. So `LinkSession._open` switches once on refusal. `-69` to an
+  authKey connect reconnects plain. `-68` to a keyless connect reconnects enhanced, with the authKey
+  derived from the same AV password. The manager then rewrites the entry in the mode that connected (and
+  the authKey with it). A `-68` to an authKey connect is a wrong password and goes to reauth.
 - **One config entry per camera, also for a QR with several** (2026-11). The config flow lists the QR's
   cameras that aren't configured yet and offers a picker when more than one is left; the same QR adds
   the next. Cameras are matched by UID, never by the QR's camera index, and reauth takes the record with

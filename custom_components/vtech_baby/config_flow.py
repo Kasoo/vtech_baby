@@ -205,8 +205,8 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_test(self, creds: provision.Credentials
                           ) -> tuple[provision.Credentials, dict[str, str]]:
-        """Connect once with the decoded credentials. Returns them (marked plain if the camera turned out
-        to be), and form errors (empty = OK)."""
+        """Connect once with the decoded credentials. Returns them in the security mode the camera turned
+        out to use, and form errors (empty = OK)."""
         if self._hub is None:
             try:
                 self._hub = await async_load(self.hass)
@@ -232,7 +232,7 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             source=source, tried_plain=creds.plain, plain=probe.plain, model=probe.devinfo.model,
             firmware=probe.devinfo.firmware, path=probe.path)
         self._model, self._report = probe.devinfo.model, ""
-        return dataclasses.replace(creds, plain=probe.plain), {}
+        return dataclasses.replace(creds, plain=probe.plain, authkey=probe.authkey or creds.authkey), {}
 
     async def _async_set_report(self, errors: dict[str, str]) -> None:
         """Build the compatibility report the next form shows, for errors worth reporting, and log it."""
