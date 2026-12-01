@@ -36,17 +36,25 @@ from .const import (
     CONF_PLAIN,
     CONF_UID,
     DOMAIN,
+    ENHANCED_RETRY_S,
+    ENHANCED_VERIFY_S,
+    ISSUE_ENHANCED_AVAILABLE,
+    ISSUE_ENHANCED_LOCKED_OUT,
+    ISSUE_PARENT_NOT_BACK,
     ISSUE_RESTART_REQUIRED,
     KEEPALIVE_S,
+    MIN_CAMERA_FW,
+    PARENT_RECONNECT_S,
     NOTIFY_INTERVAL_S,
     QUALITY_REREAD_S,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
     SELF_TRIGGER_S,
     SIGNAL_EVENT,
+    TESTED_MODELS,
     UNREAD_REREAD_S,
 )
-from .vtech_lan import ops
+from .vtech_lan import ops, provision
 from .vtech_lan.audio import LiveAudio
 from .vtech_lan.errors import (
     AuthFailed,
@@ -288,6 +296,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         self._reconnect: asyncio.Task | None = None
         self._quality_reread: asyncio.Task | None = None
         self._unread_reread: asyncio.Task | None = None
+        self._parent_watch: asyncio.Task | None = None
         self._auth_unanswered = 0               # consecutive connects the password check went unanswered
         self._closing = False
         self._lullaby_stopped = float("-inf")
@@ -338,6 +347,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         for flow in self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}):
             self.hass.config_entries.flow.async_abort(flow["flow_id"])
         self.async_set_updated_data(state)
+        self._update_security_issues(session)
         self._schedule_unread_reread(unread)
 
     async def async_first_connect(self) -> None:
@@ -414,6 +424,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
                 self._lullaby_stopped = time.monotonic()
             if push.code == ops.PARENT_NOTIFY and self.data.parent_active != parent:
                 self._schedule_quality_reread()
+                if self.data.parent_active:
+                    self._delete_issue(ISSUE_PARENT_NOT_BACK)
             self.async_set_updated_data(self.data)
 
     @callback
@@ -539,7 +551,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
     async def async_close(self) -> None:
         """Unload: close this entry's talk-back, live view and session. The hub stays for other entries."""
         self._closing = True
-        for task in (self._reconnect, self._quality_reread, self._unread_reread):
+        for task in (self._reconnect, self._quality_reread, self._unread_reread, self._parent_watch):
             if task is not None:
                 task.cancel()
         session, self.session = self.session, None
@@ -547,6 +559,107 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         await self.hass.async_add_executor_job(self.hub.release, self.uid)
         if session is not None:
             await self.hass.async_add_executor_job(session.close)
+
+    # Enhanced security (kit 09)
+    @property
+    def enhanced_supported(self) -> bool:
+        """The camera is a tested model on firmware known to support enhanced security."""
+        dev = self.session.devinfo if self.session is not None else None
+        return (dev is not None and dev.model.strip().upper() in TESTED_MODELS
+                and ops.fw_at_least(dev.firmware, MIN_CAMERA_FW))
+
+    @callback
+    def _update_security_issues(self, session: LinkSession) -> None:
+        """After a connect: offer enhanced security while a supported camera connects plain, and withdraw
+        the offer once it connects enhanced. The offer is never deleted while the camera is plain, so one
+        the user ignored stays ignored. A lockout report ends with any successful connect, and a handset
+        report when the handset is seen."""
+        self._delete_issue(ISSUE_ENHANCED_LOCKED_OUT)
+        if self.data is not None and self.data.parent_active:
+            self._delete_issue(ISSUE_PARENT_NOT_BACK)
+        if not session.plain:
+            self._delete_issue(ISSUE_ENHANCED_AVAILABLE)
+        elif self.enhanced_supported:
+            entry = self.config_entry
+            ir.async_create_issue(self.hass, DOMAIN, ISSUE_ENHANCED_AVAILABLE.format(entry.entry_id),
+                                  is_fixable=True, is_persistent=False, severity=ir.IssueSeverity.WARNING,
+                                  translation_key="enhanced_available",
+                                  translation_placeholders={"name": entry.title}, data={"entry_id": entry.entry_id})
+
+    @callback
+    def _delete_issue(self, issue: str) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, issue.format(self.config_entry.entry_id))
+
+    async def async_enable_enhanced(self, watch_parent: bool) -> str:
+        """Switch the camera to enhanced security and check the result. Returns "enhanced", "still_plain"
+        (nothing changed), "locked_out" (the camera refuses the key derived from our password) or "unknown"
+        (no answer either way in ENHANCED_VERIFY_S). `watch_parent`: a handset was connected; report it if
+        it doesn't connect again."""
+        session = self.session
+        if session is None or not session.plain:
+            raise HomeAssistantError("the camera is not connected in plain mode")
+        data = dict(self.config_entry.data)
+        authkey = provision.derive_authkey(data[CONF_AV_PASSWORD])
+        try:
+            await self.hass.async_add_executor_job(partial(session.request, ops.ACTIVATE_ENHANCED, timeout=5.0))
+            _LOG.warning("%s: the camera accepted the switch to enhanced security", self.name)
+        except VtechError as err:
+            _LOG.warning("%s: no answer to the switch to enhanced security (%s); checking its mode", self.name, err)
+        # The camera restarts its sessions; the reconnect goes straight to enhanced.
+        self.hass.config_entries.async_update_entry(
+            self.config_entry, data={**data, CONF_PLAIN: False, CONF_AUTHKEY: authkey})
+        outcome = await self._async_check_enhanced({**data, CONF_PLAIN: False, CONF_AUTHKEY: authkey})
+        _LOG.warning("%s: enhanced security: %s", self.name, outcome)
+        if outcome == "still_plain":
+            self.hass.config_entries.async_update_entry(self.config_entry, data=data)
+        elif outcome == "locked_out":
+            ir.async_create_issue(self.hass, DOMAIN, ISSUE_ENHANCED_LOCKED_OUT.format(self.config_entry.entry_id),
+                                  is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.ERROR,
+                                  translation_key="enhanced_locked_out",
+                                  translation_placeholders={"name": self.config_entry.title})
+        elif outcome == "enhanced":
+            self._delete_issue(ISSUE_ENHANCED_AVAILABLE)
+            if self.session is not None and self.session.plain:     # the camera kept our plain session
+                self._on_lost(self.session, SessionGone("switched to enhanced security", call="enhanced"))
+            if watch_parent and not self._closing:
+                self._parent_watch = self.config_entry.async_create_background_task(
+                    self.hass, self._async_watch_parent(), f"{DOMAIN} handset {self.uid[-4:]}")
+        return outcome
+
+    async def _async_check_enhanced(self, creds: dict[str, Any]) -> str:
+        """Connect with the derived key until the camera answers one way or the other."""
+        deadline = time.monotonic() + ENHANCED_VERIFY_S
+        while True:
+            await asyncio.sleep(ENHANCED_RETRY_S)
+            try:
+                probe = await async_probe(self.hass, self.hub, creds)
+                return "still_plain" if probe.plain else "enhanced"    # plain: it answered -69, no key in use
+            except AuthUnanswered:
+                pass
+            except AuthFailed:
+                return "locked_out"
+            except VtechError as err:
+                _LOG.debug("%s: enhanced check: %s", self.name, err)
+            if time.monotonic() >= deadline:
+                return "unknown"
+
+    async def _async_watch_parent(self) -> None:
+        """Report a handset that hasn't connected again PARENT_RECONNECT_S after the switch. The report
+        ends when the handset is seen (`_update_security_issues`, `_on_push`)."""
+        await asyncio.sleep(PARENT_RECONNECT_S)
+        session = self.session
+        if session is None or self._closing:
+            return                                  # can't tell
+        try:
+            if await self.hass.async_add_executor_job(session.get_parent_active):
+                return
+        except VtechError:
+            return
+        _LOG.warning("%s: the parent handset hasn't connected since the switch to enhanced security", self.name)
+        ir.async_create_issue(self.hass, DOMAIN, ISSUE_PARENT_NOT_BACK.format(self.config_entry.entry_id),
+                              is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+                              translation_key="parent_not_reconnected",
+                              translation_placeholders={"name": self.config_entry.title})
 
     # Commands
     async def async_command(self, fn: Callable[..., Any], *args: Any) -> Any:

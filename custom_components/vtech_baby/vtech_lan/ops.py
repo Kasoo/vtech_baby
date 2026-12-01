@@ -257,6 +257,14 @@ def parse_stimeday(b: bytes, tz: dt.tzinfo | None = UTC) -> dt.datetime | None:
 
 
 # ── Decoders ─────────────────────────────────────────────────────────────────
+def fw_at_least(fw: str | None, minimum: str) -> bool:
+    """Compare dotted versions number by number; a missing or unparsable version fails."""
+    try:
+        return tuple(int(x) for x in fw.split(".")) >= tuple(int(x) for x in minimum.split("."))  # type: ignore[union-attr]
+    except (AttributeError, ValueError):
+        return False
+
+
 def dec_devinfo(r: bytes) -> DevInfo:
     _need(r, 32, "DEVINFO")
     model = r[0:16].split(b"\0", 1)[0].decode("latin1", "replace")
@@ -445,6 +453,10 @@ SET_DST = Op(0x727, "SET_DAYLIGHT_SAVING", lambda on: _i32(0, 1 if on else 0), r
 GET_NOTIFY_INTERVAL = Op(0x792, "GET_NOTIFY_INTERVAL", enc_zero4, reply=0x793,
                          dec=_dec_word(1, "GET_NOTIFY_INTERVAL"))
 SET_NOTIFY_INTERVAL = Op(0x790, "SET_NOTIFY_INTERVAL", lambda index: _i32(0, int(index)))
+
+# Enhanced security (kit 09): one way over the wire. The reply's arrival is the success signal; its body
+# is not read.
+ACTIVATE_ENHANCED = Op(0x7EF, "ACTIVATE_ENHANCED", lambda: bytes(20), reply=0x7F0)
 
 # Parent unit
 GET_PARENT_ACTIVE = Op(0x75A, "GET_PARENT_ACTIVE", enc_zero4, reply=0x75B,

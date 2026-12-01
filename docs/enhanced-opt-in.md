@@ -1,6 +1,7 @@
 # Design: opt-in enhanced security
 
-Status: **proposal, not built.** The protocol is in the kit, `09-enhanced-activation.md`. This document
+Status: **built** (`enhanced.py`, `repairs.py`, `CameraManager.async_enable_enhanced`), not yet run from
+Home Assistant against a camera. The protocol is in the kit, `09-enhanced-activation.md`. This document
 covers how the integration offers the switch to a user and runs it.
 
 ## What the user gets, and what it costs
@@ -16,9 +17,8 @@ What it costs:
   camera, which takes the camera's pair button and the handset's pairing menu.
 - **It applies to every client of the camera**, including the VTech parent handset. A handset on
   **4.2.1.2 or newer** presents the authKey on every connect, derived from the AV password it logs in
-  with, so it is expected to reconnect on its own. The switch itself has been run on a real camera
-  (4.2.5.9, with a 4.2.1.2 handset paired), and the handset's live view kept working afterwards. A
-  **fresh** connect by the handset after the switch has not been observed yet (see "Open points"). An
+  with, so it reconnects on its own. This was confirmed on a real camera (4.2.5.9) with a 4.2.1.2
+  handset: its live view kept working through the switch, and it reconnected after a power cycle. An
   older handset is unverified: it may be locked out until the camera is re-paired.
 - **Credential changes behave as before.** A Wi-Fi change that sets a new AV password keeps the camera
   enhanced under the new password. The integration asks for the new credentials (reauth), just as it
@@ -34,7 +34,8 @@ The feature is opt-in, so the integration offers it in two places and never acts
    - the model is a tested one (`TESTED_MODELS`);
    - the camera firmware from DEVINFO is `MIN_CAMERA_FW` (4.2.5.9) or newer.
 
-   It is the proactive offer. **Ignore** is the rejection: Home Assistant keeps an ignored issue ignored
+   It is the proactive offer. A fixable issue has no description of its own: the fix flow's first screen
+   explains it. **Ignore** is the rejection: Home Assistant keeps an ignored issue ignored
    across restarts and when the issue is raised again (`dismissed_version` survives `async_get_or_create`),
    and Repairs → "Show ignored" brings it back. The manager deletes the issue only when the camera
    connects enhanced or the entry is removed, never because the camera is offline. Deleting it would clear
@@ -51,49 +52,51 @@ Both entry points run the same steps, from a mixin shared by the `ConfigFlow` (r
 
 ## The steps
 
-`K` is the entry's AV password. `authKey = derive_authkey(K)`.
+`K` is the entry's AV password; `authKey = derive_authkey(K)`. The steps are in `enhanced.py`, and
+nothing reaches the camera before the last one.
 
-1. **`enhanced_intro`.** The form shows:
-   - what enhanced adds;
-   - that it applies to the handset too;
-   - that the change is one way, with the recovery procedure (below) in full, **before** any choice is
-     asked for;
-   - the facts in hand: camera model and firmware ("supported" or "older than 4.2.5.9, unverified"), and
-     whether a parent handset is connected right now (GET_PARENT_ACTIVE, `0x75a`).
-2. **`enhanced_camera`**, only when the firmware is older than 4.2.5.9 or unknown. A checkbox reads "This
-   camera has run in enhanced mode before". Left unticked, the flow aborts with `camera_unsupported`.
+1. **`enhanced`** (the intro). It explains what enhanced adds, that it applies to the handset too, and
+   that it is one way. It gives the recovery procedure (below) in full **before** any choice. It shows
+   the camera's firmware next to the oldest version known to work. It aborts with `enhanced_not_connected`
+   or `enhanced_already` when the camera isn't connected, or isn't plain.
+2. **`enhanced_camera`**, only when the firmware is older than `MIN_CAMERA_FW` or unreadable. A checkbox
+   reads "This camera has run in enhanced mode before". Left unticked, the flow aborts with
+   `enhanced_camera_unsupported`.
 3. **`enhanced_parent`**, a choice of exactly one:
-   - "I don't use a VTech parent handset with this camera";
-   - "My handset's Parent Unit Version is 4.2.1.2 or newer". The handset shows it under Menu → Help →
-     Product Info & Support;
-   - "My handset is older, or I can't check. I accept it may stop connecting until I re-pair the camera".
+   - no handset;
+   - a handset on Parent Unit Version 4.2.1.2 or newer (Menu → Help → Product Info & Support);
+   - an older handset, or one the user can't check, with the lockout risk accepted.
 
-   With the handset in use (the second and third choices), **the handset must be connected now**
-   (`0x75a` = 1, re-read on submit). A handset that is logged in holds the camera's current AV password,
-   which is the password the camera derives its authKey from. If it is not connected, the form errors
-   with `parent_not_connected` and tells the user to switch it on and wait for the picture.
-4. **`enhanced_confirm`.** It repeats the recovery steps, and a required checkbox reads "I can reach the
-   camera and the handset to re-pair them if this goes wrong".
-5. **`enhanced_run`, a progress step.** On the executor, in order:
-   1. Pause the manager: close its session, keep reconnects off, and close the live view.
-   2. Connect plain with `K`. If the connect does not land plain, stop with `already_enhanced`. Read
-      DEVINFO.
-   3. Send `0x7ef` (20 zero bytes) and wait up to 5 s for `0x7f0`. Its arrival is success; the body is
-      not read.
-   4. Close, wait for the camera to come back, then run kit 09 §4's verify ladder with an enhanced
-      session (authKey + DTLS).
-   5. Resume the manager with the result.
+   With a handset in use, `0x75a` is read on submit, and it **must be connected**. A connected handset
+   holds the camera's current AV password, which the new key derives from. If it isn't connected, the form
+   errors with `parent_not_connected`.
+4. **`enhanced_confirm`.** It repeats the recovery steps. A required checkbox reads "I can reach the
+   camera and the handset to re-pair them if I need to".
+5. **`enhanced_run`**, a progress step running `CameraManager.async_enable_enhanced`:
+   1. Send `0x7ef` (20 zero bytes) on the manager's own session, which is connected plain with `K`, so
+      the password is confirmed. Wait up to 5 s for `0x7f0`; its arrival is success and the body is not
+      read. No reply is not taken as failure: the check decides.
+   2. Store the entry as enhanced (`plain = False`, the derived authKey) at once. The camera restarts its
+      sessions, and the manager's reconnect goes straight to enhanced.
+   3. Connect with the derived key every `ENHANCED_RETRY_S` for up to `ENHANCED_VERIFY_S` (kit 09 §4). An
+      enhanced connect means enhanced. A fall-back to plain (`-69`) means still plain. `-68` means locked
+      out. Unreachable means try again, until "unknown" at the deadline.
+
+   The switch runs as a task outside the flow, so closing the dialog doesn't interrupt it.
 6. **Outcome.**
-   - **Enhanced:** update the entry (`plain = False`, `authkey = derive_authkey(K)`), reload it, delete
-     `enhanced_available`, and finish with "done". If a handset was connected in step 3, the manager
-     watches `0x75a` / push `0x74f` for `PARENT_RECONNECT_S` (proposed 5 min). If the handset does not
-     come back, it raises `parent_not_reconnected`: a WARNING with the recovery steps, deleted when the
-     handset connects.
-   - **Still plain (`-69`, or no `0x7f0`):** abort `not_activated`. Nothing changed.
-   - **Locked out (`-68` with the derived key):** abort `locked_out` with the recovery steps, and raise a
-     persistent ERROR issue that says the same.
-   - **Unreachable after the switch:** abort `unknown_state`. The manager keeps retrying, and with the
-     connect change below it settles the camera's mode on its own once the camera answers.
+   - **Enhanced:** `enhanced_available` is deleted. A plain session the camera kept is dropped so the
+     manager reconnects enhanced. Reconfigure ends with `enhanced_enabled`; the Repairs fix ends with a
+     created entry, which deletes the issue. With a handset in use, the manager reads `0x75a` once
+     `PARENT_RECONNECT_S` (5 min) after the switch. If the handset isn't connected, it raises
+     `parent_not_reconnected`: a persistent WARNING with the recovery steps. A later connect, or a `0x74f`
+     push, that shows the handset on deletes it.
+   - **Still plain:** the entry is restored, the offer stays, and the flow aborts with
+     `enhanced_still_plain`.
+   - **Locked out (`-68` with the derived key):** the flow aborts with `enhanced_locked_out`, giving the
+     recovery steps. It also raises the persistent ERROR issue `enhanced_locked_out`, which the next
+     successful connect deletes. The manager's reconnect asks for new credentials (reauth) as well.
+   - **No answer in time:** the flow aborts with `enhanced_unknown`. The manager keeps trying, and the
+     connect fallbacks settle the camera's mode once it answers.
 
 ## The recovery procedure (shown before the switch and on every failure)
 
@@ -107,6 +110,8 @@ Both entry points run the same steps, from a mixin shared by the `ConfigFlow` (r
 
 ## Connection changes needed alongside (independent of the UI)
 
+All built: the first in `d9bb012`, the rest with the flow.
+
 - **A plain hint must fall back to enhanced on `-68`.** This mirrors today's `-69` fallback. Without it,
   an entry stored plain fails with `-68` and goes to reauth once its camera is enhanced, and it fails
   again on any re-add. That case arises from:
@@ -117,8 +122,8 @@ Both entry points run the same steps, from a mixin shared by the `ConfigFlow` (r
   `LinkSession._open`: when the session is plain and the result is `iotc_rejected/auth_key`, retry once
   with `derive_authkey(K)`, enhanced. The manager then sets `plain = False` on the entry, as it sets
   `True` today.
-- **`provision`** derives the authKey for plain cameras too, so every entry holds one. `plain` stays as
-  the hint for which mode to try first.
+- **The authKey for a plain entry** is derived by the session when it switches to enhanced. `provision`
+  keeps an empty key for a plain camera, matching the kit's reference client.
 - **`ops.ACTIVATE_ENHANCED = Op(0x7EF, ..., lambda: bytes(20), reply=0x7F0)`**, with any reply counting as
   success. The opcode reference names it.
 - **`const.MIN_CAMERA_FW = "4.2.5.9"`, `MIN_PARENT_FW = "4.2.1.2"`**, with the dotted numeric compare
@@ -126,43 +131,30 @@ Both entry points run the same steps, from a mixin shared by the `ConfigFlow` (r
 
 ## Tests
 
-- `fake_link`:
-  - a `0x7ef` handler that flips `plain_camera` to False;
-  - knobs for no reply, for a lockout (the camera keyed to a different `K`), and for coming back late;
-  - `0x75a` on and off.
-- Flow tests:
-  - each outcome above;
-  - the camera-attestation and parent-choice gates;
-  - the `parent_not_connected` error;
-  - the manager paused and resumed.
-- Issue lifecycle:
-  - raised plain and eligible;
-  - not raised on old firmware;
-  - an ignore survives a reconnect and a restart;
-  - deleted on enhanced;
-  - kept while the camera is offline.
-- Connect fallback: plain hint plus `-68`, then enhanced, then the entry updated.
+`tests/test_integration.py`, "Enhanced security". The fake camera answers `0x7ef`, and a hook makes it
+switch: it wants our key or another one, and it drops its sessions just after replying.
+
+- The offer is raised for a plain camera on supported firmware, and not for an enhanced camera or for
+  4.2.5.8. An ignored offer stays ignored across a reconnect.
+- Reconfigure runs the switch: `0x7ef` sent, the entry stored enhanced, the offer deleted, the manager
+  reconnects enhanced, and no handset report while the handset stays on.
+- The handset must be connected (`parent_not_connected`). "No handset" skips the check.
+- A handset that doesn't come back is reported, and the report ends on its `0x74f` push.
+- No reply, and the camera still plain: the entry is restored and the offer kept.
+- The camera keyed to another password: `enhanced_locked_out`, plus the ERROR issue.
+- Old firmware needs the owner's word that the camera ran enhanced before.
+- The Repairs fix runs the same steps and ends by deleting the issue.
+- The `-68` connect fallback: `test_link_session.py` and `test_integration.py` (from d9bb012).
 
 ## Open points
 
-- **Before shipping: confirm a fresh handset connect.** Power-cycle the handset with the camera
-  enhanced, then check that it shows live view and that `0x75a` reads 1 again. Until that is done, the
-  handset-version choice is only "expected to keep working".
-- **Recovery has not been run.** Re-pairing an enhanced camera back to plain has not been done on a
-  real camera.
-- **Stale stored passwords.** If the AV password has changed since the entry was saved, the plain connect
-  in step 5.2 fails with an AV-login refusal. Stop there with `invalid_auth`, ask for new credentials
-  first, and never send `0x7ef` on unconfirmed credentials.
-- **The switch's effect on open sessions.** After `0x7f0` the camera restarts its IOTC login and the
-  integration's session drops. Whether the handset's session drops too, or carries on as before, is not
-  settled. The enhanced verify succeeded within about 20 s of the reply.
-
-- `0x75a` = 1 is taken to mean the handset holds a live session with the camera, and so the current
-  password. Confirm on the camera.
-- A handset whose own enhanced flag is unset is expected to keep handing out a plain-format (version-1)
-  QR after the switch. So re-adding or reauthing from its QR yields a plain-marked entry for an enhanced
-  camera. The `-68` connect fallback is what makes that work, so it ships first.
-- How long the handset takes to reconnect after the switch, which sets `PARENT_RECONNECT_S`. If the
-  handset's held session survives the switch, `0x75a` may never drop, and the reconnect watch proves
-  nothing until the handset reconnects for some other reason.
-- Recovery without a handset (step 3 above) needs a user-facing write-up first.
+- **Recovery has not been run.** Re-pairing an enhanced camera back to plain has not been done on a real
+  camera. Without a handset it needs the kit's Wi-Fi pairing tool (`07-wifi-pairing.md`), which has no
+  user-facing guide yet. The steps assume a handset is available for recovery.
+- **The switch hasn't been run from Home Assistant yet.** Only from the kit's tools.
+- **`0x75a` = 1 is taken to mean the handset holds a live session**, and so the current password.
+- **A handset session that survives the switch.** If it does, `0x75a` never drops, and the five-minute
+  check passes without showing that the handset can connect afresh. A 4.2.1.2 handset was shown to
+  connect afresh after a power cycle, so this matters only for older handsets.
+- **Stale stored passwords can't reach the switch.** `0x7ef` goes out only on the manager's live plain
+  session, which logged in with the stored password.

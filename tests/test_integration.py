@@ -1179,3 +1179,202 @@ async def test_fields_a_read_timed_out_on_are_read_again(hass: HomeAssistant, fa
         await wait_until(lambda: m._unread_reread.done())
     assert hass.states.get(TEMP).state == "21"
     await unload(hass, entry)
+
+
+# ── Enhanced security (enhanced.py, docs/enhanced-opt-in.md) ─────────────────
+import threading
+
+from homeassistant.components.repairs import repairs_flow_manager
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+
+from custom_components.vtech_baby.const import (
+    ISSUE_ENHANCED_AVAILABLE,
+    ISSUE_ENHANCED_LOCKED_OUT,
+    ISSUE_PARENT_NOT_BACK,
+)
+
+KEY = provision.derive_authkey(entry_data()[CONF_AV_PASSWORD])
+
+
+@pytest.fixture(autouse=True)
+def quick_enhanced():
+    with patch.object(mgr, "ENHANCED_RETRY_S", 0.05), patch.object(mgr, "ENHANCED_VERIFY_S", 1.0), \
+         patch.object(mgr, "PARENT_RECONNECT_S", 0.3):
+        yield
+
+
+async def plain_entry(hass, fake):
+    fake.plain_camera = True
+    return await setup_entry(hass, data={**entry_data(), CONF_PLAIN: True, CONF_AUTHKEY: ""})
+
+
+def camera_switches(fake, *, key_matches=True):
+    """The camera takes the switch: from now on it wants a key (ours, or another one), and it restarts its
+    sessions just after replying."""
+    def activate():
+        fake.plain_camera = False
+        if not key_matches:
+            fake.connect_error = LinkError("iotc_rejected", "auth_key", -68)
+        links = list(fake.opened)
+        threading.Timer(0.05, lambda: [link.kill() for link in links]).start()
+    fake.camera.on_activate = activate
+
+
+def issue(hass, kind, entry):
+    return ir.async_get(hass).async_get_issue(DOMAIN, kind.format(entry.entry_id))
+
+
+async def configure(hass, r, data=None):
+    return await hass.config_entries.flow.async_configure(r["flow_id"], data)
+
+
+async def reconfigure_to_enhanced(hass, entry):
+    r = await entry.start_reconfigure_flow(hass)
+    assert r["menu_options"] == ["update_qr", "update_manual", "enhanced"]
+    r = await configure(hass, r, {"next_step_id": "enhanced"})
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "enhanced"
+    assert r["description_placeholders"]["firmware"] == "4.2.5.9"
+    return r
+
+
+async def through_to_switch(hass, r, configure=configure, parent="supported"):
+    """From the intro: the parent and confirmation steps, then the switch; returns the final result."""
+    r = await configure(hass, r, {})
+    assert r["step_id"] == "enhanced_parent"
+    r = await configure(hass, r, {"parent": parent})
+    assert r["step_id"] == "enhanced_confirm"
+    r = await configure(hass, r, {"can_repair": False})
+    assert r["errors"] == {"can_repair": "must_confirm"}
+    r = await configure(hass, r, {"can_repair": True})
+    assert r["type"] is FlowResultType.SHOW_PROGRESS and r["step_id"] == "enhanced_run"
+    await hass.async_block_till_done()
+    return await configure(hass, r)
+
+
+async def test_plain_camera_is_offered_enhanced_security(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    offer = issue(hass, ISSUE_ENHANCED_AVAILABLE, entry)
+    assert offer is not None and offer.is_fixable and offer.data == {"entry_id": entry.entry_id}
+    await unload(hass, entry)
+
+
+async def test_no_offer_for_an_enhanced_camera_or_old_firmware(hass: HomeAssistant, fake):
+    entry = await setup_entry(hass)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
+    r = await entry.start_reconfigure_flow(hass)
+    assert r["menu_options"] == ["update_qr", "update_manual"]
+    await unload(hass, entry)
+    await hass.config_entries.async_remove(entry.entry_id)
+    fake.camera.firmware = bytes([8, 5, 2, 4])                     # 4.2.5.8
+    entry = await plain_entry(hass, fake)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
+    await unload(hass, entry)
+
+
+async def test_an_ignored_offer_stays_ignored_across_reconnects(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    ir.async_ignore_issue(hass, DOMAIN, ISSUE_ENHANCED_AVAILABLE.format(entry.entry_id), True)
+    fake.kill()
+    await wait_until(lambda: len(fake.opened) == 2 and entry.runtime_data.session is not None)
+    offer = issue(hass, ISSUE_ENHANCED_AVAILABLE, entry)
+    assert offer is not None and offer.dismissed_version is not None
+    await unload(hass, entry)
+
+
+async def test_reconfigure_switches_to_enhanced(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake)
+    r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_enabled"
+    assert 0x7EF in [c for link in fake.opened for c, _ in link.sent]
+    assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, KEY)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
+    await wait_until(lambda: hass.states.get(f"sensor.{P}_security_mode").state == "enhanced")
+    assert (fake.connects[-1]["plain"], fake.connects[-1]["authkey"]) == (False, KEY)
+    await asyncio.sleep(0.5)                                       # past the handset check: it is on
+    assert issue(hass, ISSUE_PARENT_NOT_BACK, entry) is None
+    await unload(hass, entry)
+
+
+async def test_the_handset_must_be_connected_during_the_switch(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    fake.camera.parent = 0
+    r = await reconfigure_to_enhanced(hass, entry)
+    r = await configure(hass, r, {})
+    r = await configure(hass, r, {"parent": "accept_risk"})
+    assert r["step_id"] == "enhanced_parent" and r["errors"] == {"base": "parent_not_connected"}
+    r = await configure(hass, r, {"parent": "none"})                # no handset: nothing to check
+    assert r["step_id"] == "enhanced_confirm"
+    assert 0x7EF not in [c for link in fake.opened for c, _ in link.sent]
+    await unload(hass, entry)
+
+
+async def test_a_handset_that_does_not_come_back_is_reported(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake)
+    switch = fake.camera.on_activate
+
+    def handset_gone():
+        switch()
+        fake.camera.parent = 0
+    fake.camera.on_activate = handset_gone
+    r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    assert r["reason"] == "enhanced_enabled"
+    await wait_until(lambda: issue(hass, ISSUE_PARENT_NOT_BACK, entry) is not None)
+    fake.push(0x74F, i32(1))                                       # the handset connects again
+    await wait_until(lambda: issue(hass, ISSUE_PARENT_NOT_BACK, entry) is None)
+    await unload(hass, entry)
+
+
+async def test_a_camera_that_does_not_switch_is_left_plain(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    fake.camera.silent.add(0x7EF)
+    r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_still_plain"
+    assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (True, "")
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is not None
+    await unload(hass, entry)
+
+
+async def test_a_camera_keyed_to_another_password_is_reported_locked_out(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake, key_matches=False)
+    r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_locked_out"
+    assert issue(hass, ISSUE_ENHANCED_LOCKED_OUT, entry) is not None
+    await unload(hass, entry)
+
+
+async def test_old_firmware_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):
+    fake.camera.firmware = bytes([8, 5, 2, 4])                     # 4.2.5.8
+    entry = await plain_entry(hass, fake)
+    r = await entry.start_reconfigure_flow(hass)
+    r = await configure(hass, r, {"next_step_id": "enhanced"})
+    r = await configure(hass, r, {})
+    assert r["step_id"] == "enhanced_camera"
+    r = await configure(hass, r, {"prior_enhanced": False})
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_camera_unsupported"
+    r = await entry.start_reconfigure_flow(hass)
+    r = await configure(hass, r, {"next_step_id": "enhanced"})
+    r = await configure(hass, r, {})
+    r = await configure(hass, r, {"prior_enhanced": True})
+    assert r["step_id"] == "enhanced_parent"
+    await unload(hass, entry)
+
+
+async def test_the_repairs_offer_runs_the_same_switch(hass: HomeAssistant, fake):
+    assert await async_setup_component(hass, "repairs", {})
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake)
+    flows = repairs_flow_manager(hass)
+    r = await flows.async_init(DOMAIN, data={"issue_id": ISSUE_ENHANCED_AVAILABLE.format(entry.entry_id)})
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "enhanced"
+
+    async def fix(hass, r, data=None):
+        return await flows.async_configure(r["flow_id"], data)
+    r = await through_to_switch(hass, r, configure=fix, parent="none")
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, KEY)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
+    await unload(hass, entry)

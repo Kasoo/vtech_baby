@@ -45,6 +45,8 @@ class FakeCamera:
         self.notify = 1
         self.parent = 1
         self.model = b"RM5754"
+        self.firmware = bytes([9, 5, 2, 4])  # 4.2.5.9, least significant first
+        self.on_activate = None              # called on the switch to enhanced security (0x7ef)
         self.silent: set[int] = set()        # request opcodes to ignore (no reply)
         self.fail_acks: set[int] = set()     # request opcodes to ack as failed
         self.event_pages: list[bytes] = []
@@ -67,7 +69,7 @@ class FakeCamera:
         fail = code in self.fail_acks
         w = lambda i: struct.unpack_from("<i", p, 4 * i)[0]          # noqa: E731
         if code == 0x330:
-            return [(0x331, self.model.ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + bytes([9, 5, 2, 4]) + bytes(20))]
+            return [(0x331, self.model.ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + self.firmware + bytes(20))]
         if code == 0x733:
             return [(0x734, i32(*self.params))]
         if code == 0x731:
@@ -115,6 +117,10 @@ class FakeCamera:
         if code == 0x790:
             self.notify = w(1)
             return []
+        if code == 0x7EF:
+            if self.on_activate is not None:
+                self.on_activate()
+            return [(0x7F0, i32(1))]
         if code == 0x75A:
             return [(0x75B, i32(self.parent))]
         if code == 0x788:

@@ -34,6 +34,11 @@ and the known issues.
   authKey connect reconnects plain. `-68` to a keyless connect reconnects enhanced, with the authKey
   derived from the same AV password. The manager then rewrites the entry in the mode that connected (and
   the authKey with it). A `-68` to an authKey connect is a wrong password and goes to reauth.
+- **Enhanced security is opt-in, offered and never applied unasked** (2026-12). A supported camera
+  connected plain gets a fixable Repairs issue. Ignoring it is the refusal, and it stays findable under
+  "Show ignored". The camera's Reconfigure menu offers the same steps. The steps show the recovery before
+  any choice. A handset in use must be connected during the switch, so it holds the password the key
+  derives from. Design, steps and outcomes: `enhanced-opt-in.md`.
 - **One config entry per camera, also for a QR with several** (2026-11). The config flow lists the QR's
   cameras that aren't configured yet and offers a picker when more than one is left; the same QR adds
   the next. Cameras are matched by UID, never by the QR's camera index, and reauth takes the record with

@@ -1,0 +1,35 @@
+"""Repairs: the fix flow for the offer of enhanced security runs the same steps as reconfigure."""
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.repairs import RepairsFlow
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResult
+
+from .enhanced import EnhancedSteps
+
+
+class EnhancedRepairFlow(EnhancedSteps, RepairsFlow):
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._entry = entry
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        return await self.async_step_enhanced()
+
+    def _enhanced_entry(self) -> ConfigEntry:
+        return self._entry
+
+    def _enhanced_finish(self, outcome: str) -> FlowResult:
+        if outcome == "enabled":
+            return self.async_create_entry(data={})          # Repairs deletes the issue
+        return self.async_abort(reason=outcome, description_placeholders=self._placeholders())
+
+
+async def async_create_fix_flow(hass: HomeAssistant, issue_id: str,
+                                data: dict[str, Any] | None) -> RepairsFlow:
+    entry = hass.config_entries.async_get_entry((data or {}).get("entry_id", ""))
+    if entry is None:
+        raise ValueError(f"{issue_id}: no such config entry")
+    return EnhancedRepairFlow(entry)

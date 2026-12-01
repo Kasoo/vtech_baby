@@ -1,5 +1,6 @@
 """Config flow: the camera's pairing QR (a picker when it holds several cameras), or typed credentials.
-Reauth and reconfigure take either for the same camera.
+Reauth and reconfigure take either for the same camera. Reconfigure also offers the switch to enhanced
+security for a camera connected in plain mode (`enhanced.py`).
 
 Credentials come from the pairing-QR text (docs/vtech-lan-kit/docs/05-provisioning.md); the QR text itself is
 never stored.
@@ -15,7 +16,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE, ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.loader import async_get_integration
@@ -32,6 +33,7 @@ from .const import (
     TESTED_MODELS,
     TESTED_PRODUCT,
 )
+from .enhanced import EnhancedSteps, can_offer
 from .manager import SetupError, async_load, async_probe
 from .vtech_lan import provision, report
 from .vtech_lan.errors import AuthFailed, Unreachable, VtechError
@@ -48,7 +50,7 @@ _NO_REPORT = {"invalid_uid", "wrong_camera"}  # errors the user can fix without 
 _STAY = {"invalid_uid"}                       # errors the form shows itself; the rest go back to the menu
 
 
-class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
+class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
     VERSION = 2
 
     def __init__(self) -> None:
@@ -164,7 +166,11 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_update()
 
     async def async_step_update(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self._menu("update", ["update_qr", "update_manual"], {"name": self._entry().title})
+        entry = self._entry()
+        options = ["update_qr", "update_manual"]
+        if self.source == SOURCE_RECONFIGURE and can_offer(entry):
+            options.append("enhanced")
+        return self._menu("update", options, {"name": entry.title})
 
     async def async_step_update_qr(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -199,6 +205,13 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def _entry(self) -> ConfigEntry:
         return self._get_reauth_entry() if self.source == SOURCE_REAUTH else self._get_reconfigure_entry()
+
+    def _enhanced_entry(self) -> ConfigEntry:
+        return self._get_reconfigure_entry()
+
+    def _enhanced_finish(self, outcome: str) -> ConfigFlowResult:
+        reason = "enhanced_enabled" if outcome == "enabled" else outcome
+        return self.async_abort(reason=reason, description_placeholders=self._placeholders())
 
     async def _async_update(self, entry: ConfigEntry, creds: provision.Credentials
                             ) -> tuple[ConfigFlowResult | None, dict[str, str]]:

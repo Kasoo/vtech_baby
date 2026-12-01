@@ -12,6 +12,7 @@
   "dependencies": [
     "http",
     "media_source",
+    "repairs",
     "websocket_api"
   ],
   "documentation": "https://github.com/Kasoo/vtech_baby",

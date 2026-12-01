@@ -31,6 +31,19 @@ TESTED_PRODUCT = "VTech RM5754HD"
 # Repair issue ids
 ISSUE_RESTART_REQUIRED = "restart_required"   # a new module is installed; the loaded one runs until a restart
 ISSUE_WORKER_CRASHED = "worker_crashed"       # no longer raised; deleted at setup
+# Per entry (.format(entry_id)): the offer of enhanced security, a lockout after the switch, and a handset
+# that hasn't reconnected since.
+ISSUE_ENHANCED_AVAILABLE = "enhanced_available_{}"
+ISSUE_ENHANCED_LOCKED_OUT = "enhanced_locked_out_{}"
+ISSUE_PARENT_NOT_BACK = "parent_not_reconnected_{}"
+
+# Enhanced security (kit 09). The oldest builds known to support it; newer builds are assumed to keep it.
+MIN_CAMERA_FW = "4.2.5.9"
+MIN_PARENT_FW = "4.2.1.2"
+ENHANCED_VERIFY_S = 90.0        # how long to wait for the camera to take an enhanced connect after the switch
+ENHANCED_RETRY_S = 5.0          # between verify attempts
+PARENT_RECONNECT_S = 300.0      # how long the handset has to connect again after the switch
+PARENT_CHECK_S = 15.0           # between checks for it
 
 SIGNAL_EVENT = "vtech_baby_event_{}"   # .format(entry_id); payload: (ops.EventReport, self_triggered)
 
