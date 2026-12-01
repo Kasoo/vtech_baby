@@ -169,7 +169,8 @@ switch: it wants our key or another one, and it drops its sessions just after re
 - **No-handset owners can switch.** Their lockout would need the camera to derive its key from a password
   other than the one Home Assistant just logged in with, so the risk is small. Their recovery is
   re-pairing the way they first set the camera up.
-- **The switch hasn't been run from Home Assistant yet.** Only from the kit's tools.
+- **The switch hasn't been run from Home Assistant yet.** Only from the kit's tools. The live test plan,
+  which also runs the recovery, is `enhanced-live-test.md`.
 - **`0x75a` = 1 is taken to mean the handset holds a live session**, and so the current password.
 - **A handset session that survives the switch.** If it does, `0x75a` never drops, and the five-minute
   check passes without showing that the handset can connect afresh. A 4.2.1.2 handset was shown to
