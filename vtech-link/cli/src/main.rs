@@ -11,6 +11,10 @@
 //!                                               must start on a keyframe with SPS
 //!   vtech-link talk    [camera-ip] [seconds]    talk-back: open the speaker and send A-law silence
 //!                                               (`--tone`: a quiet 440 Hz tone, which the camera plays)
+//!   vtech-link ioctrl  <camera-ip> <type-hex> <payload-hex|-> [reply-hex]
+//!                                               send one raw IOCtrl and (optionally) await a reply.
+//!                                               THIS CAN CHANGE A CAMERA SETTING (e.g. 0x7ef enhanced
+//!                                               activation) — the one non-read-only command here.
 //!
 //! `VTECH_PLAIN=1` connects a plain-mode camera: no authKey (`VTECH_AUTHKEY` may be unset), no DTLS.
 //! `VTECH_SEARCH_PORT` and `VTECH_INTERFACE` point it at the simulated camera (`sim-camera`, with `lo`).
@@ -349,6 +353,65 @@ impl PerSecond {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn parse_hex_u32(a: Option<&String>, what: &str) -> Result<u32, String> {
+    let s = a.ok_or_else(|| format!("missing {what} (hex)"))?;
+    u32::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|e| format!("{what} {s:?}: {e}"))
+}
+
+fn parse_hex_bytes(a: Option<&String>) -> Result<Vec<u8>, String> {
+    let s = a.map(String::as_str).unwrap_or("");
+    let s = s.trim_start_matches("0x");
+    if s.is_empty() || s == "-" {
+        return Ok(Vec::new());
+    }
+    if s.len() % 2 != 0 {
+        return Err(format!("odd-length hex payload: {s:?}"));
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| format!("hex payload: {e}")))
+        .collect()
+}
+
+/// Send one raw IOCtrl and, if `reply-hex` is given, await that reply and print its bytes + first int32.
+/// The one command here that can change a camera setting (e.g. `0x7ef` enhanced-mode activation).
+fn ioctrl(link: &Link, args: &[String]) -> Result<(), String> {
+    let send_type = parse_hex_u32(args.get(2), "type-hex")?;
+    let payload = parse_hex_bytes(args.get(3))?;
+    let reply = match args.get(4) {
+        Some(s) => Some(parse_hex_u32(Some(s), "reply-hex")?),
+        None => None,
+    };
+    println!(
+        "ioctrl 0x{send_type:x}, payload {} bytes{}",
+        payload.len(),
+        reply.map_or(String::new(), |r| format!(", awaiting 0x{r:x}"))
+    );
+    match reply {
+        Some(reply) => {
+            let t0 = Instant::now();
+            let r = link
+                .request(send_type, &payload, reply, Duration::from_secs(6))
+                .map_err(|e| format!("request 0x{send_type:x}->0x{reply:x}: {e}"))?;
+            println!(
+                "reply 0x{reply:x} in {} ms: {} bytes{}",
+                t0.elapsed().as_millis(),
+                r.len(),
+                if r.is_empty() { String::new() } else { format!(": {}", hex(&r)) }
+            );
+            if let Some(b) = r.get(..4) {
+                println!("  int32@0 = {}", i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            }
+        }
+        None => {
+            link.send(send_type, &payload, Duration::from_secs(6))
+                .map_err(|e| format!("send 0x{send_type:x}: {e}"))?;
+            println!("sent 0x{send_type:x}, acked");
+        }
+    }
+    Ok(())
 }
 
 /// The NAL units of an Annex-B access unit, without start codes or trailing zero bytes.
@@ -713,11 +776,14 @@ fn run(args: &[String]) -> Result<(), String> {
         .map(|a| a.parse::<Ipv4Addr>())
         .transpose()
         .map_err(|e| format!("camera-ip: {e}"))?;
-    let seconds = args
-        .get(2)
-        .map(|a| a.parse::<u64>())
-        .transpose()
-        .map_err(|e| format!("seconds: {e}"))?;
+    let seconds = if matches!(cmd, "watch" | "stream" | "restart" | "talk") {
+        args.get(2)
+            .map(|a| a.parse::<u64>())
+            .transpose()
+            .map_err(|e| format!("seconds: {e}"))?
+    } else {
+        None
+    };
     if drop > 0 {
         println!("dropping every {drop}th inbound media or parity packet");
     }
@@ -728,6 +794,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "stream" => devinfo(&link).and_then(|()| stream(&link, seconds.unwrap_or(30), per_second)),
         "restart" => devinfo(&link).and_then(|()| restart(&link, seconds.unwrap_or(25))),
         "talk" => devinfo(&link).and_then(|()| talk(&link, seconds.unwrap_or(3), tone)),
+        "ioctrl" => ioctrl(&link, &args),
         other => Err(format!("unknown command {other}")),
     };
     let t0 = Instant::now();
