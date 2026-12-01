@@ -7,6 +7,9 @@ from homeassistant.components.repairs import RepairsFlow
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import issue_registry as ir
+
+from .const import DOMAIN
 
 from .enhanced import EnhancedSteps
 
@@ -27,9 +30,15 @@ class EnhancedRepairFlow(EnhancedSteps, RepairsFlow):
         return self.async_abort(reason=outcome, description_placeholders=self._placeholders())
 
 
+class EntryGoneFlow(RepairsFlow):
+    """The issue outlived its camera's entry: drop it."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        ir.async_delete_issue(self.hass, DOMAIN, self.issue_id)
+        return self.async_abort(reason="entry_removed")
+
+
 async def async_create_fix_flow(hass: HomeAssistant, issue_id: str,
                                 data: dict[str, Any] | None) -> RepairsFlow:
     entry = hass.config_entries.async_get_entry((data or {}).get("entry_id", ""))
-    if entry is None:
-        raise ValueError(f"{issue_id}: no such config entry")
-    return EnhancedRepairFlow(entry)
+    return EnhancedRepairFlow(entry) if entry is not None else EntryGoneFlow()

@@ -67,22 +67,26 @@ nothing reaches the camera before the last one.
    - a handset on Parent Unit Version 4.2.1.2 or newer (Menu → Help → Product Info & Support);
    - an older handset, or one the user can't check, with the lockout risk accepted.
 
-   With a handset in use, `0x75a` is read on submit, and it **must be connected**. A connected handset
+   With a handset in use, `0x75a` is read on submit and again just before the switch, and it **must be
+   connected**. A connected handset
    holds the camera's current AV password, which the new key derives from. If it isn't connected, the form
    errors with `parent_not_connected`.
 4. **`enhanced_confirm`.** It repeats the recovery steps. A required checkbox reads "I can reach the
    camera and the handset to re-pair them if I need to".
-5. **`enhanced_run`**, a progress step running `CameraManager.async_enable_enhanced`:
+5. **`enhanced_run`**, a progress step. The switch is a task owned by the entry
+   (`CameraManager.async_start_enhanced`); the flow only waits on it through `asyncio.shield`. So closing
+   the dialog leaves the switch running, and a second flow (Repairs and Reconfigure at once) joins the
+   running switch instead of starting another.
    1. Send `0x7ef` (20 zero bytes) on the manager's own session, which is connected plain with `K`, so
       the password is confirmed. Wait up to 5 s for `0x7f0`; its arrival is success and the body is not
       read. No reply is not taken as failure: the check decides.
    2. Store the entry as enhanced (`plain = False`, the derived authKey) at once. The camera restarts its
       sessions, and the manager's reconnect goes straight to enhanced.
    3. Connect with the derived key every `ENHANCED_RETRY_S` for up to `ENHANCED_VERIFY_S` (kit 09 §4). An
-      enhanced connect means enhanced. A fall-back to plain (`-69`) means still plain. `-68` means locked
-      out. Unreachable means try again, until "unknown" at the deadline.
-
-   The switch runs as a task outside the flow, so closing the dialog doesn't interrupt it.
+      enhanced connect means enhanced. A fall-back to plain (`-69`) means still plain, but only after a
+      reply to the switch. Without one, the camera's state isn't known, so plain is final only at the
+      deadline. An IOTC `-68` means locked out. An AV-layer refusal, or no answer, means try again, until
+      "unknown" at the deadline.
 6. **Outcome.**
    - **Enhanced:** `enhanced_available` is deleted. A plain session the camera kept is dropped so the
      manager reconnects enhanced. Reconfigure ends with `enhanced_enabled`; the Repairs fix ends with a
@@ -93,10 +97,14 @@ nothing reaches the camera before the last one.
    - **Still plain:** the entry is restored, the offer stays, and the flow aborts with
      `enhanced_still_plain`.
    - **Locked out (`-68` with the derived key):** the flow aborts with `enhanced_locked_out`, giving the
-     recovery steps. It also raises the persistent ERROR issue `enhanced_locked_out`, which the next
-     successful connect deletes. The manager's reconnect asks for new credentials (reauth) as well.
-   - **No answer in time:** the flow aborts with `enhanced_unknown`. The manager keeps trying, and the
-     connect fallbacks settle the camera's mode once it answers.
+     recovery steps. The persistent ERROR issue `enhanced_failed_<entry>` says the same (translation
+     `enhanced_locked_out`), and the next successful connect deletes it. The manager's reconnect asks for
+     new credentials (reauth) as well.
+   - **No answer in time:** the flow aborts with `enhanced_unknown`, and the same issue (translation
+     `enhanced_unknown`) says what to check and when to re-pair. The manager keeps trying, and the connect
+     fallbacks settle the camera's mode once it answers, which deletes the issue.
+
+   Each failure leaves its guidance in Repairs, because the dialog may have been closed.
 
 ## The recovery procedure (shown before the switch and on every failure)
 
@@ -143,14 +151,24 @@ switch: it wants our key or another one, and it drops its sessions just after re
 - No reply, and the camera still plain: the entry is restored and the offer kept.
 - The camera keyed to another password: `enhanced_locked_out`, plus the ERROR issue.
 - Old firmware needs the owner's word that the camera ran enhanced before.
-- The Repairs fix runs the same steps and ends by deleting the issue.
+- The Repairs fix runs the same steps. The issue is deleted, though by the manager on success, so the
+  test doesn't show that Repairs' own deletion works.
+- Closing the dialog mid-switch: the switch completes and leaves its issue.
+- No answer after the switch: `enhanced_unknown`, and the issue clears once the camera connects.
+- No reply, then a late switch: counted as enhanced.
+- A handset that disconnects before the switch stops it, and nothing is sent.
+- Removing the entry drops its issues. An offer that outlives its entry ends cleanly when fixed.
 - The `-68` connect fallback: `test_link_session.py` and `test_integration.py` (from d9bb012).
 
 ## Open points
 
 - **Recovery has not been run.** Re-pairing an enhanced camera back to plain has not been done on a real
-  camera. Without a handset it needs the kit's Wi-Fi pairing tool (`07-wifi-pairing.md`), which has no
-  user-facing guide yet. The steps assume a handset is available for recovery.
+  camera, and the text says so ("expected to return the camera to plain mode"). It tells the user to
+  re-pair the camera the way it was first set up, from the handset if there is one. The kit specifies
+  pairing without a handset (`07-wifi-pairing.md`), but has no tool for it yet.
+- **No-handset owners can switch.** Their lockout would need the camera to derive its key from a password
+  other than the one Home Assistant just logged in with, so the risk is small. Their recovery is
+  re-pairing the way they first set the camera up.
 - **The switch hasn't been run from Home Assistant yet.** Only from the kit's tools.
 - **`0x75a` = 1 is taken to mean the handset holds a live session**, and so the current password.
 - **A handset session that survives the switch.** If it does, `0x75a` never drops, and the five-minute

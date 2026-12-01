@@ -64,6 +64,8 @@ class EnhancedSteps:
     async def async_step_enhanced(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         entry = self._enhanced_entry()
         manager = manager_of(entry)
+        if manager is not None and manager.switching:
+            return await self.async_step_enhanced_run()           # follow the switch already running
         if manager is None or manager.session is None:
             return self._enhanced_finish("enhanced_not_connected")
         if not manager.session.plain:
@@ -117,19 +119,25 @@ class EnhancedSteps:
     async def async_step_enhanced_run(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         if self._task is None:
             manager = manager_of(self._enhanced_entry())
-            if manager is None or manager.session is None or not manager.session.plain:
+            if manager is None:
                 return self._enhanced_finish("enhanced_not_connected")
-            self._task = self.hass.async_create_task(
-                manager.async_enable_enhanced(watch_parent=self._parent != PARENT_NONE))
+            # The switch belongs to the manager; the flow only waits for it, so closing the flow (which
+            # cancels this task) leaves the switch running.
+            switch = manager.async_start_enhanced(watch_parent=self._parent != PARENT_NONE)
+            self._task = self.hass.async_create_task(_wait(switch))
         if not self._task.done():
             return self.async_show_progress(step_id="enhanced_run", progress_action="enhanced_run",  # type: ignore[attr-defined]
                                             progress_task=self._task,
                                             description_placeholders=self._placeholders())
         try:
             self._outcome = self._task.result()
-        except HomeAssistantError:
+        except (HomeAssistantError, asyncio.CancelledError):
             self._outcome = "not_connected"
         return self.async_show_progress_done(next_step_id="enhanced_done")  # type: ignore[attr-defined]
 
     async def async_step_enhanced_done(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         return self._enhanced_finish("enabled" if self._outcome == "enhanced" else f"enhanced_{self._outcome}")
+
+
+async def _wait(switch: asyncio.Task[str]) -> str:
+    return await asyncio.shield(switch)

@@ -1190,7 +1190,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.vtech_baby.const import (
     ISSUE_ENHANCED_AVAILABLE,
-    ISSUE_ENHANCED_LOCKED_OUT,
+    ISSUE_ENHANCED_FAILED,
     ISSUE_PARENT_NOT_BACK,
 )
 
@@ -1200,7 +1200,7 @@ KEY = provision.derive_authkey(entry_data()[CONF_AV_PASSWORD])
 @pytest.fixture(autouse=True)
 def quick_enhanced():
     with patch.object(mgr, "ENHANCED_RETRY_S", 0.05), patch.object(mgr, "ENHANCED_VERIFY_S", 1.0), \
-         patch.object(mgr, "PARENT_RECONNECT_S", 0.3):
+         patch.object(mgr, "PARENT_RECONNECT_S", 0.3), patch.object(mgr, "PARENT_CHECK_S", 0.05):
         yield
 
 
@@ -1238,8 +1238,8 @@ async def reconfigure_to_enhanced(hass, entry):
     return r
 
 
-async def through_to_switch(hass, r, configure=configure, parent="supported"):
-    """From the intro: the parent and confirmation steps, then the switch; returns the final result."""
+async def up_to_switch(hass, r, configure=configure, parent="supported"):
+    """From the intro: the parent and confirmation steps; returns the progress result."""
     r = await configure(hass, r, {})
     assert r["step_id"] == "enhanced_parent"
     r = await configure(hass, r, {"parent": parent})
@@ -1248,8 +1248,20 @@ async def through_to_switch(hass, r, configure=configure, parent="supported"):
     assert r["errors"] == {"can_repair": "must_confirm"}
     r = await configure(hass, r, {"can_repair": True})
     assert r["type"] is FlowResultType.SHOW_PROGRESS and r["step_id"] == "enhanced_run"
+    return r
+
+
+async def through_to_switch(hass, r, configure=configure, parent="supported"):
+    """From the intro to the switch's result."""
+    r = await up_to_switch(hass, r, configure, parent)
     await hass.async_block_till_done()
     return await configure(hass, r)
+
+
+def sent_after_switch(fake):
+    """Opcodes sent on links opened after the one that carried the switch."""
+    first = next(i for i, link in enumerate(fake.opened) if 0x7EF in [c for c, _ in link.sent])
+    return [c for link in fake.opened[first + 1:] for c, _ in link.sent]
 
 
 async def test_plain_camera_is_offered_enhanced_security(hass: HomeAssistant, fake):
@@ -1292,7 +1304,8 @@ async def test_reconfigure_switches_to_enhanced(hass: HomeAssistant, fake):
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
     await wait_until(lambda: hass.states.get(f"sensor.{P}_security_mode").state == "enhanced")
     assert (fake.connects[-1]["plain"], fake.connects[-1]["authkey"]) == (False, KEY)
-    await asyncio.sleep(0.5)                                       # past the handset check: it is on
+    await wait_until(lambda: sent_after_switch(fake).count(0x75A) >= 2)   # the reconnect's read, then the check
+    await asyncio.sleep(0.1)
     assert issue(hass, ISSUE_PARENT_NOT_BACK, entry) is None
     await unload(hass, entry)
 
@@ -1342,8 +1355,88 @@ async def test_a_camera_keyed_to_another_password_is_reported_locked_out(hass: H
     camera_switches(fake, key_matches=False)
     r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_locked_out"
-    assert issue(hass, ISSUE_ENHANCED_LOCKED_OUT, entry) is not None
+    failed = issue(hass, ISSUE_ENHANCED_FAILED, entry)
+    assert failed is not None and failed.translation_key == "enhanced_locked_out"
     await unload(hass, entry)
+
+
+async def test_closing_the_dialog_leaves_the_switch_running(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake, key_matches=False)
+    r = await up_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    hass.config_entries.flow.async_abort(r["flow_id"])            # the user closes the dialog
+    await wait_until(lambda: issue(hass, ISSUE_ENHANCED_FAILED, entry) is not None)
+    assert issue(hass, ISSUE_ENHANCED_FAILED, entry).translation_key == "enhanced_locked_out"
+    await unload(hass, entry)
+
+
+async def test_no_answer_after_the_switch_is_reported_until_the_camera_connects(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    camera_switches(fake)
+    switch = fake.camera.on_activate
+
+    def then_gone():
+        switch()
+        fake.fail_connect(-13)
+    fake.camera.on_activate = then_gone
+    r = await through_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_unknown"
+    assert issue(hass, ISSUE_ENHANCED_FAILED, entry).translation_key == "enhanced_unknown"
+    fake.heal()
+    await wait_until(lambda: issue(hass, ISSUE_ENHANCED_FAILED, entry) is None)
+    assert hass.states.get(f"sensor.{P}_security_mode").state == "enhanced"
+    await unload(hass, entry)
+
+
+async def test_a_late_switch_without_a_reply_counts(hass: HomeAssistant, fake):
+    """No reply to 0x7ef: a plain answer isn't final before the deadline (kit 09 §3)."""
+    entry = await plain_entry(hass, fake)
+    fake.camera.silent.add(0x7EF)
+    r = await up_to_switch(hass, await reconfigure_to_enhanced(hass, entry))
+    await asyncio.sleep(0.3)
+    links = list(fake.opened)
+    fake.plain_camera = False                                      # the camera switches late
+    for link in links:
+        link.kill()
+    await hass.async_block_till_done()
+    r = await configure(hass, r)
+    assert r["reason"] == "enhanced_enabled"
+    assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, KEY)
+    await unload(hass, entry)
+
+
+async def test_a_handset_gone_before_the_switch_stops_it(hass: HomeAssistant, fake):
+    entry = await plain_entry(hass, fake)
+    r = await reconfigure_to_enhanced(hass, entry)
+    r = await configure(hass, r, {})
+    r = await configure(hass, r, {"parent": "supported"})
+    fake.camera.parent = 0                                         # switched off while reading the last page
+    r = await configure(hass, r, {"can_repair": True})
+    if r["type"] is FlowResultType.SHOW_PROGRESS:                   # a quick refusal can skip the spinner
+        await hass.async_block_till_done()
+        r = await configure(hass, r)
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "enhanced_parent_not_connected"
+    assert 0x7EF not in [c for link in fake.opened for c, _ in link.sent]
+    assert entry.data[CONF_PLAIN] is True
+    await unload(hass, entry)
+
+
+async def test_removing_the_entry_drops_its_issues(hass: HomeAssistant, fake):
+    assert await async_setup_component(hass, "repairs", {})
+    entry = await plain_entry(hass, fake)
+    offer = ISSUE_ENHANCED_AVAILABLE.format(entry.entry_id)
+    ir.async_create_issue(hass, DOMAIN, ISSUE_ENHANCED_FAILED.format(entry.entry_id), is_fixable=False,
+                          is_persistent=True, severity=ir.IssueSeverity.ERROR, translation_key="enhanced_unknown")
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None and issue(hass, ISSUE_ENHANCED_FAILED, entry) is None
+    # An offer that outlived its entry anyway ends cleanly when fixed.
+    ir.async_create_issue(hass, DOMAIN, offer, is_fixable=True, is_persistent=False,
+                          severity=ir.IssueSeverity.WARNING, translation_key="enhanced_available",
+                          data={"entry_id": entry.entry_id})
+    r = await repairs_flow_manager(hass).async_init(DOMAIN, data={"issue_id": offer})
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "entry_removed"
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
 
 
 async def test_old_firmware_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):

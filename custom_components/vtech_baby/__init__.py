@@ -22,7 +22,16 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from . import talk
-from .const import CONF_SDK_DIR, CONF_UID, DOMAIN, ISSUE_WORKER_CRASHED, SDK_DIRS
+from .const import (
+    CONF_SDK_DIR,
+    CONF_UID,
+    DOMAIN,
+    ISSUE_ENHANCED_AVAILABLE,
+    ISSUE_ENHANCED_FAILED,
+    ISSUE_PARENT_NOT_BACK,
+    ISSUE_WORKER_CRASHED,
+    SDK_DIRS,
+)
 from .manager import CameraManager, SetupError, async_load
 
 _LOG = logging.getLogger(__name__)
@@ -83,6 +92,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: VtechConfigEntry) -> boo
 
 async def async_unload_entry(hass: HomeAssistant, entry: VtechConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: VtechConfigEntry) -> None:
+    """Drop the entry's Repairs issues: they name a camera that is no longer set up."""
+    for issue in (ISSUE_ENHANCED_AVAILABLE, ISSUE_ENHANCED_FAILED, ISSUE_PARENT_NOT_BACK):
+        ir.async_delete_issue(hass, DOMAIN, issue.format(entry.entry_id))
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: VtechConfigEntry) -> bool:
