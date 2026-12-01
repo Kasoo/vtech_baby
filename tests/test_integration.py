@@ -140,15 +140,30 @@ async def update_flow(hass, r, how="update_qr"):
     return await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": how})
 
 
+def failed(r, menu, *expect):
+    """A failed attempt: back at the method menu, which says why. Returns the shown text."""
+    assert r["type"] is FlowResultType.MENU and r["step_id"] == menu
+    shown = r["description_placeholders"]["failure"]
+    assert shown.startswith("**That didn't work.**")
+    for text in expect:
+        assert text in shown
+    return shown
+
+
+async def again(hass, r, how):
+    """Pick a method from the menu a failed attempt came back to."""
+    return await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": how})
+
+
 # ── Config flow ──────────────────────────────────────────────────────────────
 async def test_user_flow_creates_entry(hass: HomeAssistant, fake):
     r = await start(hass)
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "camera"      # the QR form, after the menu
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: "garbage"})
-    assert r["errors"] == {CONF_QR: "invalid_qr"}
-    shown = r["description_placeholders"]["report"]
-    assert "VTech compatibility report" in shown and "outcome: invalid_qr" in shown
-    assert "version: 0x81 (unknown)" in shown
+    failed(r, "user", "isn’t a pairing QR", "VTech compatibility report", "outcome: invalid_qr",
+           "version: 0x81 (unknown)")
+    r = await again(hass, r, "camera")
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "camera"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert r["title"] == "VTECH_5754_test"
@@ -183,8 +198,7 @@ async def test_module_load_failure_is_reported(hass: HomeAssistant):
     with patch.object(mgr, "_load_module", broken):
         r = await start(hass)
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "camera"
-    assert r["errors"] == {"base": "module_unavailable"}
+    failed(r, "user", "protocol module could not be loaded")
     assert not hass.config_entries.async_entries(DOMAIN)
 
 
@@ -193,8 +207,7 @@ async def test_flow_connect_errors(hass: HomeAssistant, fake, rc, error):
     fake.fail_connect(rc)
     r = await start(hass)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
-    assert r["errors"] == {"base": error}
-    shown = r["description_placeholders"]["report"]
+    shown = failed(r, "user")
     assert f"outcome: {error}" in shown and f"code {rc}" in shown
     assert "credentials: pairing QR" in shown and "version: 0x05" in shown
     assert UID not in shown
@@ -216,7 +229,9 @@ async def test_reauth(hass: HomeAssistant, fake):
     r = await update_flow(hass, await entry.start_reauth_flow(hass))
     assert r["step_id"] == "update_qr"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR_OTHER})
-    assert r["errors"] == {CONF_QR: "wrong_camera"}
+    shown = failed(r, "update", "different camera")
+    assert "compatibility report" not in shown                         # the user can fix this one
+    r = await update_flow(hass, r)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR_ROTATED})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
     await hass.async_block_till_done()
@@ -286,7 +301,7 @@ async def test_pick_camera_shows_connect_errors(hass: HomeAssistant, fake):
 
 async def test_unsupported_model_qr(hass: HomeAssistant, fake):
     r = await add(hass, make_qr_cameras([(0, [(3, UID.encode()), (5, b"Pw0rdXyz"), (8, b"\x01")])]))
-    assert r["errors"] == {CONF_QR: "unsupported_model"}
+    failed(r, "user", "model it doesn’t support")
 
 
 async def test_reauth_matches_the_camera_in_a_qr_with_several(hass: HomeAssistant, fake):
@@ -298,7 +313,8 @@ async def test_reauth_matches_the_camera_in_a_qr_with_several(hass: HomeAssistan
     fake.plain_camera = True
     r = await update_flow(hass, await entry.start_reauth_flow(hass))
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: make_v1_qr(V1_CAMERAS[1:])})
-    assert r["errors"] == {CONF_QR: "wrong_camera"}
+    failed(r, "update", "different camera")
+    r = await update_flow(hass, r)
     r = await hass.config_entries.flow.async_configure(
         r["flow_id"], {CONF_QR: make_v1_qr([V1_CAMERAS[1], ("VTECH_5754_test", UID, "Tok3nZZ9")])})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
@@ -408,7 +424,15 @@ async def test_typed_credentials_wrong_password(hass: HomeAssistant, fake):
     fake.fail_connect(-68)
     r = await start(hass, "manual")
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_UID: UID, CONF_AV_PASSWORD: "nope"})
-    assert r["type"] is FlowResultType.FORM and r["errors"] == {"base": "invalid_auth"}
+    failed(r, "user", "rejected these credentials", "compatibility report")
+
+
+async def test_typed_credentials_bad_uid_stays_on_the_form(hass: HomeAssistant, fake):
+    r = await start(hass, "manual")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_UID: "short", CONF_AV_PASSWORD: "pw"})
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "manual"
+    assert r["errors"] == {CONF_UID: "invalid_uid"}
+    assert not fake.connects
 
 
 async def test_reconfigure_with_a_qr(hass: HomeAssistant, fake):
@@ -416,7 +440,9 @@ async def test_reconfigure_with_a_qr(hass: HomeAssistant, fake):
     r = await update_flow(hass, await entry.start_reconfigure_flow(hass))
     assert r["step_id"] == "update_qr"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR_OTHER})
-    assert r["errors"] == {CONF_QR: "wrong_camera"}
+    shown = failed(r, "update", "different camera")
+    assert "compatibility report" not in shown                         # the user can fix this one
+    r = await update_flow(hass, r)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR_ROTATED})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
@@ -438,13 +464,31 @@ async def test_reconfigure_typed_password_to_a_plain_camera(hass: HomeAssistant,
     await unload(hass, entry)
 
 
+async def test_reconfigure_a_failed_typed_password_then_the_qr(hass: HomeAssistant, fake):
+    """A rejected typed password goes back to the menu, where the QR can be picked instead."""
+    entry = await setup_entry(hass)
+    r = await update_flow(hass, await entry.start_reconfigure_flow(hass), "update_manual")
+    fake.fail_connect(-68)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_AV_PASSWORD: "Wr0ngPw1"})
+    failed(r, "update", "rejected these credentials")
+    assert r["menu_options"] == ["update_qr", "update_manual"]
+    fake.heal()
+    r = await update_flow(hass, r, "update_qr")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR_ROTATED})
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.data[CONF_AV_PASSWORD] == "NewPw123" and entry.state is ConfigEntryState.LOADED
+    await unload(hass, entry)
+
+
 async def test_reauth_typed_password(hass: HomeAssistant, fake):
     fake.fail_connect(-68)
     entry = await setup_entry(hass)
     r = await update_flow(hass, await entry.start_reauth_flow(hass), "update_manual")
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_AV_PASSWORD: "NewPw123"})
-    assert r["errors"] == {"base": "invalid_auth"}                    # still rejected
+    failed(r, "update", "rejected these credentials")                # still rejected
     fake.heal()
+    r = await update_flow(hass, r, "update_manual")
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_AV_PASSWORD: "NewPw123"})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
     await hass.async_block_till_done()

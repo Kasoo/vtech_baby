@@ -17,6 +17,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.loader import async_get_integration
 
 from .const import (
@@ -44,6 +45,7 @@ MANUAL_SCHEMA = vol.Schema({vol.Required(CONF_UID): str, vol.Required(CONF_AV_PA
 PASSWORD_SCHEMA = vol.Schema({vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 _UID_RE = re.compile(r"[A-Z0-9]{20}")          # the 20-character Kalay UID, upper case
 _NO_REPORT = {"invalid_uid", "wrong_camera"}  # errors the user can fix without telling us
+_STAY = {"invalid_uid"}                       # errors the form shows itself; the rest go back to the menu
 
 
 class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -57,9 +59,24 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._qr_report: list[str] = []                   # the last pasted QR, for the compatibility report
         self._connect_report: list[str] = []              # the last connection test
         self._report = ""                                 # the report block the next form shows
+        self._failure = ""                                # why the last attempt failed, for the menu
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="user", menu_options=["camera", "manual"])
+        return self._menu("user", ["camera", "manual"], {})
+
+    def _menu(self, step_id: str, options: list[str], placeholders: dict[str, str]) -> ConfigFlowResult:
+        """The method menu, with why the last attempt failed (and its report) when it did. A failed
+        attempt comes back here so the user can try again or pick the other method."""
+        failure, self._failure, self._report = self._failure, "", ""
+        return self.async_show_menu(step_id=step_id, menu_options=options,
+                                    description_placeholders={**placeholders, "failure": failure})
+
+    async def _async_failed(self, errors: dict[str, str], menu: str) -> ConfigFlowResult:
+        """Back to the method menu, saying what went wrong."""
+        strings = await async_get_translations(self.hass, self.hass.config.language, "config", {DOMAIN})
+        messages = [strings.get(f"component.{DOMAIN}.config.error.{e}", e) for e in sorted(set(errors.values()))]
+        self._failure = f"**That didn't work.** {' '.join(messages)}{self._report}\n\n"
+        return await (self.async_step_user() if menu == "user" else self.async_step_update())
 
     # The pairing QR; a QR with several cameras goes on to the picker
     async def async_step_camera(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -68,18 +85,18 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             found, errors = self._decode(user_input[CONF_QR])
             if errors:
                 await self._async_set_report(errors)
-            else:
-                configured = self._async_current_ids()
-                self._cameras = [c for c in found if c.uid not in configured]
-                if not self._cameras:
-                    return self.async_abort(reason="already_configured")   # rotated credentials: reauth
-                if len(self._cameras) > 1:
-                    return await self.async_step_pick_camera()
-                result, errors = await self._async_add(self._cameras[0])
-                if result is not None:
-                    return result
-        return self.async_show_form(step_id="camera", data_schema=QR_SCHEMA, errors=errors,
-                                    description_placeholders={"report": self._report})
+                return await self._async_failed(errors, "user")
+            configured = self._async_current_ids()
+            self._cameras = [c for c in found if c.uid not in configured]
+            if not self._cameras:
+                return self.async_abort(reason="already_configured")   # rotated credentials: reauth
+            if len(self._cameras) > 1:
+                return await self.async_step_pick_camera()
+            result, errors = await self._async_add(self._cameras[0])
+            if result is not None:
+                return result
+            return await self._async_failed(errors, "user")
+        return self.async_show_form(step_id="camera", data_schema=QR_SCHEMA)
 
     async def async_step_pick_camera(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -105,10 +122,11 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                 result, errors = await self._async_add(_typed(uid, user_input[CONF_AV_PASSWORD]))
                 if result is not None:
                     return result
+                if set(errors.values()) - _STAY:
+                    return await self._async_failed(errors, "user")
         suggested = {CONF_UID: user_input[CONF_UID]} if user_input else {}
         return self.async_show_form(step_id="manual", errors=errors,
-                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested),
-                                    description_placeholders={"report": self._report})
+                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested))
 
     async def _async_add(self, creds: provision.Credentials
                          ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
@@ -146,8 +164,7 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_update()
 
     async def async_step_update(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="update", menu_options=["update_qr", "update_manual"],
-                                    description_placeholders={"name": self._entry().title})
+        return self._menu("update", ["update_qr", "update_manual"], {"name": self._entry().title})
 
     async def async_step_update_qr(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -163,8 +180,9 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
                 result, errors = await self._async_update(entry, creds)
                 if result is not None:
                     return result
-        return self.async_show_form(step_id="update_qr", data_schema=QR_SCHEMA, errors=errors,
-                                    description_placeholders={"name": entry.title, "report": self._report})
+            return await self._async_failed(errors, "update")
+        return self.async_show_form(step_id="update_qr", data_schema=QR_SCHEMA,
+                                    description_placeholders={"name": entry.title})
 
     async def async_step_update_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -175,9 +193,9 @@ class VtechBabyConfigFlow(ConfigFlow, domain=DOMAIN):
             result, errors = await self._async_update(entry, _typed(entry.unique_id, user_input[CONF_AV_PASSWORD]))
             if result is not None:
                 return result
-        return self.async_show_form(step_id="update_manual", data_schema=PASSWORD_SCHEMA, errors=errors,
-                                    description_placeholders={"name": entry.title, "uid": entry.unique_id or "",
-                                                              "report": self._report})
+            return await self._async_failed(errors, "update")
+        return self.async_show_form(step_id="update_manual", data_schema=PASSWORD_SCHEMA,
+                                    description_placeholders={"name": entry.title, "uid": entry.unique_id or ""})
 
     def _entry(self) -> ConfigEntry:
         return self._get_reauth_entry() if self.source == SOURCE_REAUTH else self._get_reconfigure_entry()

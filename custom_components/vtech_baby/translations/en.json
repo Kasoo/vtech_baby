@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add a VTech camera",
-        "description": "How do you want to give the camera's credentials?",
+        "description": "{failure}How do you want to give the camera's credentials?",
         "menu_options": {
           "camera": "Paste the pairing QR text (recommended)",
           "manual": "Type the camera's UID and password"
@@ -11,7 +11,7 @@
       },
       "camera": {
         "title": "Camera pairing QR",
-        "description": "On the parent unit, open the camera's \"Connect Mobile Phone\" pairing QR code. Scan it with any phone QR-code reader and paste the text it shows (a long base64 string) here.{report}",
+        "description": "On the parent unit, open the camera's \"Connect Mobile Phone\" pairing QR code. Scan it with any phone QR-code reader and paste the text it shows (a long base64 string) here.",
         "data": {
           "qr": "Pairing QR text"
         }
@@ -25,7 +25,7 @@
       },
       "manual": {
         "title": "Camera UID and password",
-        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see CREDENTIALS.md in the repository). The integration works out the security mode itself.{report}",
+        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see CREDENTIALS.md in the repository). The integration works out the security mode itself.",
         "data": {
           "uid": "Camera UID",
           "av_password": "AV password"
@@ -37,7 +37,7 @@
       },
       "update": {
         "title": "New credentials for {name}",
-        "description": "The camera's credentials change whenever its Wi-Fi changes or its security key is updated. How do you want to give the new ones?",
+        "description": "{failure}The camera's credentials change whenever its Wi-Fi changes or its security key is updated. How do you want to give the new ones?",
         "menu_options": {
           "update_qr": "Paste the current pairing QR text (recommended)",
           "update_manual": "Type the camera's AV password"
@@ -45,14 +45,14 @@
       },
       "update_qr": {
         "title": "Re-pair {name}",
-        "description": "Scan the camera's current pairing QR code on the parent unit (\"Connect Mobile Phone\") and paste its text here. It may hold several cameras; the one for {name} is used.{report}",
+        "description": "Scan the camera's current pairing QR code on the parent unit (\"Connect Mobile Phone\") and paste its text here. It may hold several cameras; the one for {name} is used.",
         "data": {
           "qr": "Pairing QR text"
         }
       },
       "update_manual": {
         "title": "Re-pair {name}",
-        "description": "The current AV password of camera {uid}.{report}",
+        "description": "The current AV password of camera {uid}.",
         "data": {
           "av_password": "AV password"
         }
