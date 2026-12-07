@@ -5,21 +5,23 @@ doc specifies the wire protocol that **converts a camera from plain to enhanced*
 mode transition is documented.
 
 There is no IOCtrl that deactivates authKey (enhanced → plain directly). The camera returns to plain
-only by re-entering pairing mode and taking a fresh SETPASSWORD, which clears the enhanced flag (§5):
-that happens on a factory-reset re-pair, and — because the connection-loss fallback also raises the
-SoftAP (`07-wifi-pairing.md` §2) — potentially after a Wi-Fi outage followed by a SETPASSWORD.
+only by re-entering pairing mode and taking a fresh SETPASSWORD, which clears the enhanced flag (§5).
+Any client can send it once the owner has put the camera into pairing mode; with the camera's own
+password as the new one, nothing else changes.
 
 > **Run on a real camera from a non-parent client.** A plain RM5754HD on firmware 4.2.5.9 answered
 > `0x7ef` with `0x7f0` `{int32 = 1}` in well under a second. The §4 verify then connected with the
 > authKey derived from the camera's current AV password, and the DTLS AV login succeeded. A 4.2.1.2
-> parent handset, power-cycled afterwards, connected to the activated camera on its own (§7). The re-pair
-> that returns an enhanced camera to plain (§5) is still unobserved. The mode distinction and connect
-> result codes in §1 have been seen live in both modes.
+> parent handset, power-cycled afterwards, connected to the activated camera on its own (§7). The §5 route back to plain
+> (pairing gesture, then SETPASSWORD with the same password) has been run: the camera came back plain
+> with its password unchanged, and was activated again afterwards. The §7 recovery of a handset that had
+> lost the camera's password has been run once. The mode distinction and connect result codes in §1 have
+> been seen live in both modes.
 
-> **Precautions.** Activation is state-changing and one-way over the wire (§5). A mismatch
+> **Precautions.** Activation is state-changing, and undoing it takes the pairing gesture at the camera as well as the wire (§5). A mismatch
 > between the authKey the camera derives and the one the caller expects locks every subsequent client
-> out with `-68`; recovery is to re-pair the camera (factory reset, or the connection-loss fallback)
-> so a SETPASSWORD can return it to plain (§5, `07-wifi-pairing.md`). Whether any status LED on the
+> out with `-68`; recovery is the §5 route back to plain, which needs the owner at the camera for the
+> pairing gesture. Whether any status LED on the
 > camera changes during or after activation is not characterised.
 
 ## 1. What activation changes
@@ -116,8 +118,9 @@ Decision ladder:
 - **`sid == -68`** ⇒ the camera answered and rejected the key: it accepted activation, but its
   derived authKey ≠ the caller's. This is a definitive reject, not a transient (a camera still
   completing its re-login returns `-13`/timeout, handled below — not `-68`), so do **not** retry the
-  key. Every client is now locked out. Recovery is to re-pair the camera (factory reset, or the
-  connection-loss fallback in `07-wifi-pairing.md` §2) so a SETPASSWORD returns it to plain.
+  key. Every client is now locked out. Recovery is the §5 route: in pairing mode `oldpasswd` is not
+  checked, so the SETPASSWORD can set any password the caller chooses, and the camera comes back plain
+  with it.
 - **`sid == -69`** ⇒ the camera did not activate (it is still plain). Safe outcome, no state
   change on the camera.
 - **`sid == -13`** (unreachable) or other transient IOTC error ⇒ **not lockout.** Retry a keyless
@@ -132,10 +135,19 @@ Decision ladder:
 ## 5. Notes
 
 - **No deactivation opcode exists.** The `0x7ef` body is 20 zero bytes (no field is read); there is
-  no variant with a non-zero body. The route back to plain is to re-enter pairing mode and issue a
-  SETPASSWORD, which clears the enhanced flag — the camera enters pairing mode on a factory-reset
-  re-pair or the connection-loss fallback (`07-wifi-pairing.md` §2), and a QR re-pair runs exactly
-  that SETPASSWORD.
+  no variant with a non-zero body. The way back to plain is a SETPASSWORD while the camera is in pairing
+  mode, which clears the enhanced flag (`07-wifi-pairing.md` §4.3). It needs the owner at the camera for
+  the pairing gesture, and nothing else:
+  1. The owner puts the camera into pairing mode (`07-wifi-pairing.md` §2); it lasts about three minutes.
+  2. Connect without an authKey, on the home LAN or else the camera's SoftAP, and log in as `admin` with
+     the factory default password (the only login pairing mode accepts).
+  3. Send `0x332` with `newpasswd` = the camera's current password `K` (`oldpasswd` is ignored in pairing
+     mode); expect `0x333` result 0.
+
+  The camera is then plain, still on its network, with the same `K`: clients that hold `K` reconnect
+  keyless (an authKey connect gets result 6 and falls back). A re-pair from a handset also ends pairing
+  mode with a SETPASSWORD, so it returns the camera to plain too, but with a new password. A handset
+  can't re-pair a camera it already holds (§7), so the steps above are the general route.
 - **`0x7ef` and DTLS.** Activation enables **both** the authKey-gated IOTC connect **and** the DTLS AV
   login (`security_mode = 1`) in one step: the activation handler derives/registers the authKey *and*
   sets the DTLS flag together. Internally they are separate flags, but there is **no wire opcode to
@@ -195,8 +207,30 @@ enhanced camera only when **both** hold:
 2. the authKey it derives matches the camera's — i.e. it still holds the same AV password `K` the camera's
    authKey was derived from (`05-provisioning.md`).
 
-If either fails the parent is refused with `-68` and, unlike a keyless client, **does not fall back to
-plain** — it is locked out until the camera is re-paired (§5).
+If either fails the parent is refused with `-68` (result 5) and, unlike a keyless client, **does not
+fall back to plain**.
+
+**How a handset connects.** It keeps several stored AV passwords for each camera (the current one and
+others from earlier re-keying) and tries the authKey derived from each in turn, then the one derived from
+the factory default password. Only result 6 (`-69`) makes it retry keyless. A handset whose stored
+passwords no longer include the camera's `K` is refused with result 5 every time and never connects; it
+keeps searching. A handset can come to hold the wrong passwords without the camera changing, for example
+by logging in while the camera is in pairing mode (which accepts only the factory default). How it updates
+its stored passwords in that case is **not characterised**, so keep handsets switched off while a camera
+is in pairing mode.
+
+**Recovering such a handset.** Set the camera's password to the factory default with `0x332`
+(`oldpasswd` = `K`) over a session that knows `K`. An enhanced camera stays enhanced and re-derives its
+authKey from the default, which the handset tries, so it connects. It then re-keys the camera: a `0x332`
+with a new password of its own, and a `0x342` with its own network settings (with none, the camera leaves
+its network until the handset is given one). Every other client then needs the handset's new password, for
+example from its pairing QR. Until the handset takes over, the camera is on the factory default password,
+so do not leave it there.
+
+**A handset cannot re-pair a camera it already holds, if that is its only camera.** Adding a camera skips
+any camera whose SoftAP name matches one it holds, removing a camera is refused while only one is held,
+and resetting the handset's settings keeps its cameras (it clears only its own network settings, which
+puts it in direct mode, over the camera's SoftAP).
 
 There is **no characterised opcode that reports a connected parent's capability**, and a parent handset
 cannot be queried directly — it is a client that dials the camera, not a device that accepts connections.
@@ -214,7 +248,7 @@ Version" (the camera, the same value `DEVINFO` returns).
 
 ## 8. Offering activation as a user-facing feature
 
-Enhanced mode is worth offering, but it is one-way over the wire (§5) and affects a physical parent handset
+Enhanced mode is worth offering, but undoing it takes the pairing gesture at the camera (§5), and it affects a physical parent handset
 if one is in use. Present it plainly, not alarmingly:
 
 - **What it adds.** In plain mode the camera uses no key authentication and no DTLS: a client still needs
@@ -226,14 +260,14 @@ if one is in use. Present it plainly, not alarmingly:
   carry over to plain but has not been exercised there — `50-media-decryption.md`, `10-transport-session.md`.)
 - **The one risk to state.** If the user still uses a **physical parent handset** whose firmware lacks the
   authKey connect path, or that no longer holds the camera's current AV password, enabling enhanced will stop
-  that handset connecting until the camera is re-paired. A parent on **4.2.1.2 or newer**
+  that handset connecting until the camera's password matches one it holds (§7). A parent on **4.2.1.2 or newer**
   includes the authKey path (§7); such a handset that still holds the camera's current AV password keeps
   working, including after a power cycle. An older version is unverified — neither
   confirmed to work nor known to fail. If there is no physical handset in use, there is nothing to lock out.
-- **Show the recovery first.** Before the user proceeds, give them the way back: enhanced is cleared only
-  by **re-pairing the camera** — the manufacturer's factory-reset / pair gesture, then re-provisioning
-  (`07-wifi-pairing.md`); a pairing-mode SETPASSWORD returns the camera to plain (§5). Confirm they have the
-  physical access to do this before activating.
+- **Show the recovery first.** Before the user proceeds, give them the way back: the camera's pairing
+  gesture, then a pairing-mode SETPASSWORD with the camera's own password (§5), which a client that holds
+  `K` can send. Confirm they have physical access to the camera before activating. If a handset stops
+  connecting afterwards, the factory-default route in §7 brings it back.
 - **Gate the offer.** Activate only when §2 holds and the camera satisfies a §7 support signal — its
   firmware reads **4.2.5.9 or newer** over the wire, or the owner confirms it was enhanced before. For the parent, the
   owner confirms **either** that no physical handset is in use **or** that the handset's "Parent Unit Version"

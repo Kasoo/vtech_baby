@@ -45,7 +45,7 @@ plain TUTK session to the camera at 192.168.71.1 (§4.1)
   | 0x332 SETPASSWORD  (set AV password to K)
   | 0x342 SETWIFI      (target SSID, password, channel)
   v
-camera tears down the SoftAP and joins the target network
+camera joins the target network; the SoftAP stays up alongside it
   |
 camera on the target network, plain mode, AV password K
 ```
@@ -53,7 +53,9 @@ camera on the target network, plain mode, AV password K
 ## 2. Preconditions
 
 - **Physical camera, in pairing mode.** The user-manual gesture to raise the SoftAP in pairing mode
-  (pair button press-and-hold or factory-reset path) is outside the wire protocol. The camera enters
+  is outside the wire protocol. On the RM5754HD it is: hold the pair button while powering the camera
+  on, until it beeps and says "Ready to start pairing"; the status light then blinks green and orange
+  alternately, fast. The camera enters
   pairing/SoftAP mode on two camera-local conditions: its stored AV password is still the factory
   default (fresh / factory-reset), or it fails to (re)join its configured Wi-Fi for a timeout period
   (connection-loss fallback). **A client cannot drive a provisioned camera into pairing mode over the
@@ -67,6 +69,22 @@ camera on the target network, plain mode, AV password K
   and force the camera to plain. Whether the AV *login* that opens the session (§4.1) is itself relaxed
   in pairing mode, or still requires the camera's current AV password, is **not characterised**; if the
   login is still enforced, reaching the SoftAP is not by itself enough.
+
+  **In pairing mode the login is relaxed to the factory default, whatever is stored.** The IOTC connect
+  takes no authKey (an authKey connect gets result 6, `NoKeyAuth`, even on an enhanced camera), DTLS is
+  off, and the AV login accepts only account `admin` with the factory default password
+  (`FACTORY_AV_PASSWORD`, §4.2): the stored password is refused (`login_rejected: 3`). A client that
+  sees result 6 and then a refused login from a camera it knows may be looking at pairing mode, not at
+  changed credentials. Pairing mode lasts about three minutes; if it ends with no SETPASSWORD, the camera
+  goes back to its stored settings: same mode, same AV password, same authKey.
+
+  In pairing mode the camera may stay on its configured network as well as raising the SoftAP, or leave
+  it; both have been seen, and what decides is **not characterised**. A client on the home LAN should
+  try there first and fall back to the SoftAP.
+
+  **The SoftAP is not only for pairing.** A provisioned camera keeps its SoftAP up alongside its
+  connection to the configured network, on the same channel (it follows that network's channel). A
+  parent handset uses it when it has no network of its own (its direct, "peer to peer" mode).
 - **Wi-Fi interface on the client** that can scan for and associate to a WPA2-PSK network, and that
   the caller is willing to move off the current association for the duration of the exchange.
 - **The camera's UID.** For a product that ships a pairing QR physically (sticker / box / in the
@@ -183,6 +201,9 @@ are the **same value**: the camera's current AV password at the time of the call
 
 ### 4.2. The "current AV password" input
 
+In pairing mode this is always the factory default (§2), whatever password is stored. The candidates
+below apply to a camera that is unprovisioned but not in pairing mode.
+
 For a **factory-fresh or factory-reset, never-provisioned** camera, the current AV password is the
 built-in default (`FACTORY_AV_PASSWORD` in `../client/vtech_provision.py`): the camera's
 "get current password" routine falls back to this literal when nothing is stored, and the camera
@@ -224,6 +245,12 @@ on a network requires the correct `oldpasswd`. Two side effects: setting the pas
 pairing mode forces the camera to plain** (it clears any enhanced flag); and if the camera is
 **already enhanced** and the password is changed outside pairing, it **re-derives and re-registers
 its authKey from the new password** (the authKey co-rotates with the AV password).
+
+**SETPASSWORD alone ends pairing mode.** No SETWIFI has to follow: the camera leaves pairing mode,
+keeps its configured network and is reachable again within seconds, with no reboot. Setting `K` to
+the password the camera already had (`oldpasswd` is ignored in pairing mode) therefore returns an
+enhanced camera to plain with its password, and every client's stored password, unchanged. This is
+the way back from enhanced mode (`09-enhanced-activation.md` §5).
 
 **Effect on the live session.** In this pairing flow the camera is plain (SETPASSWORD in pairing
 mode forces plain), so no authKey re-registration happens: the already-authenticated AV session
@@ -305,13 +332,9 @@ expected to change it. The §4 exchange has not been run end-to-end, so an imple
 
 ## 7. What is not characterised
 
-- The physical pairing gesture itself (which button/hold resets the camera into the unprovisioned
-  state) — a hardware detail outside the wire protocol. (The conditions that then raise the SoftAP —
-  default password, or connection-loss fallback — are characterised, §2.)
-- Whether the AV login (§4.1) is relaxed in pairing mode or still requires the current AV password (§2).
-- Whether an already-paired parent handset self-heals after SETPASSWORD.
+- The pairing gesture on models other than the RM5754HD (§2 gives the RM5754HD's).
+- What decides whether a camera in pairing mode stays on its configured network (§2).
 - Camera's rate-limit / lockout behaviour on repeated failed `oldpasswd` attempts (§4.2).
 - The retry-timeout duration before a failed join reverts to SoftAP (§4.4).
 - Whether a scanned channel overrides the channel byte when they differ (§4.4).
-- Live confirmation that the UID is LAN-search-discoverable on the SoftAP subnet (§2).
 - Status-LED behaviour during pairing and after SETWIFI.
