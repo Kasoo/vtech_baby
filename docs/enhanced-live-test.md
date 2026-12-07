@@ -77,3 +77,56 @@ cycle isn't needed: a 4.2.1.2 handset has been seen to reconnect to an enhanced 
 
 Record each step's outcome here, then update "Open points" in `enhanced-opt-in.md` and the text the
 integration shows.
+
+### Run of 2026-12-07
+
+- **Step 0: pass.** `main` at `72eee22` installed on the NAS instance over HACS 0.4.0, HA restarted,
+  module `0.4.0+c4f39f37ffa2` kept.
+- **Step 1: pass.** Camera RM5754 on firmware 4.2.5.9, enhanced: entry loaded and entities live, Security
+  mode sensor `enhanced`, diagnostics `plain: false`, no vtech_baby Repairs issue, and Reconfigure offers
+  only `update_qr` and `update_manual`. The camera had dropped off Wi-Fi shortly before the install
+  (unrelated, still on 0.4.0) and connected once it was back.
+- **Step 2: blocked, camera unchanged.** The camera entered pairing mode by the gesture (hold the pair
+  button at power-on until "Ready to start pairing"; the light blinks green and orange). The handset's
+  "Add baby unit" reported "No baby unit found", so pairing timed out. While in pairing mode the camera
+  answered `NoKeyAuth`, and the integration's plain fallback was refused (`login_rejected: 3`), which
+  started reauth. After the timeout the camera was enhanced again with the old credentials: a CLI
+  connect with them worked, a plain connect with the factory default password got an authKey refusal,
+  and reloading the entry reconnected it. So a pairing that times out does not return the camera to
+  plain mode.
+- **Handset, after its "Reset Settings":** it still lists the camera as BU#2 (it can't be removed
+  while it is the only one) and sits in peer-to-peer mode without connecting, though the camera's
+  SoftAP is up.
+- **Re-pair from the handset is not possible here.** The handset's "Add baby unit" skips a camera it
+  already holds (it matches the SoftAP name against its paired cameras), and "Remove baby unit" is
+  refused with only one camera paired. Its "Reset Settings" keeps the paired cameras and clears only
+  its home Wi-Fi settings, which put it in peer-to-peer mode. It then failed to connect while powered
+  from a PC's USB port, and connected on battery away from the PC; "Configure Wi-Fi" from there
+  restored home-Wi-Fi mode, and the camera stayed enhanced and connected to Home Assistant throughout.
+  The plan's step 2 needs another way to return the camera to plain (`enhanced-opt-in.md`, "Open
+  points"). Steps 3–7 not run.
+- **Ways round step 2** (SETPASSWORD in pairing mode, or a fake baby unit): `TODO.md`, item 0c.
+- **Steps 2–3 by another route: pass.** Pairing gesture on the camera; in pairing mode it left the home
+  Wi-Fi this time, so the client joined its SoftAP. There the camera took a plain connect and the AV login
+  `admin` / factory default; `0x332` with new = the current password replied `0x333` result 0. The camera
+  went plain with its password unchanged, no reboot, and rejoined the home Wi-Fi within a minute. Home
+  Assistant saw `NoKeyAuth`, reconnected plain with the stored password, set the entry plain and raised
+  the Repairs offer (`enhanced_available`), with no reauth. Security mode sensor: plain.
+- **Steps 4–6 from Repairs: pass** (17:35). The camera took `0x7ef`, HA verified enhanced and
+  reconnected, the offer cleared, diagnostics `plain: false`, Reconfigure no longer offers the switch.
+  The handset option refused with "parent not connected" while the handset was down, so the run used "no
+  handset" and step 7 did not run.
+- **The handset did not survive the round trip.** While the camera was plain it froze mid-session, and
+  after resets it could not reconnect to the enhanced camera. A decrypted capture of the camera's SoftAP
+  (a Pi 3B+ with nexmon next to the camera) showed why: the handset sends LAN searches with an authKey,
+  cycling through four (from its stored passwords and the factory default), and the camera answers each
+  `0x602` with result 5 (wrong authKey). None was derived from the camera's password. A handset with no
+  matching password never falls back and never connects.
+- **Recovery that worked: bridge through the factory default.** `0x332` over the LAN (old = current, new =
+  `26801544`): the camera re-keys, the handset's default-password attempt matches and it connects at
+  once, then rotates the camera to its own new password and sends it Wi-Fi settings (the camera drops
+  off the home Wi-Fi until "Configure Wi-Fi" on the handset). Its "Connect mobile phone" QR (version 1)
+  then gave HA the new password through Reconfigure; HA connects enhanced. End state: camera enhanced,
+  handset and HA both connected.
+- **Raw captures** of the handset and the camera's SoftAP from this run (including the decryptable one
+  behind the authKey finding) are kept with the owner's research notes, outside this repo.

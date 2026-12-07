@@ -115,6 +115,12 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
   same. The manager starts reauth only after three in a row (`AUTH_UNANSWERED_TRIES`): at setup they
   are tried back to back, on reconnect with the usual backoff. An explicit rejection (a DTLS alert, a
   refused login, a wrong authKey) starts reauth at once. The config flow's probe isn't retried.
+- **Pairing mode starts reauth.** While the owner has the camera in pairing mode (about three minutes),
+  it answers an authKey connect with result 6 and accepts only the factory default password (kit 07 §2).
+  The connect falls back to plain, the login is refused, and the refusal starts reauth at once, though
+  the stored credentials are still right and the camera returns to them when pairing mode ends. Planned
+  fix: treat result 6 followed by a refused login on an entry that isn't known to be plain as possible
+  pairing mode, and retry for a few minutes before reauth (`enhanced-recovery-plan.md`).
 - **A live view that stops bringing video is ended** after 15 s (`NO_VIDEO_S`), like one that brings no
   first keyframe within 10 s: subscribers get end of stream, and the next one sends STOP and START
   again. The loopback HTTP handler doesn't watch its client; it relies on the stream ending.

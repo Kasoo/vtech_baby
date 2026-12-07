@@ -1,7 +1,8 @@
 # Design: opt-in enhanced security
 
-Status: **built** (`enhanced.py`, `repairs.py`, `CameraManager.async_enable_enhanced`), not yet run from
-Home Assistant against a camera. The protocol is in the kit, `09-enhanced-activation.md`. This document
+Status: **built** (`enhanced.py`, `repairs.py`, `CameraManager.async_enable_enhanced`) and run from Home
+Assistant against a camera (`enhanced-live-test.md`): the offer, ignore and show again, the switch from
+Repairs and the checks after it. The recovery it describes needs rewriting; see "The recovery procedure". The protocol is in the kit, `09-enhanced-activation.md`. This document
 covers how the integration offers the switch to a user and runs it.
 
 ## What the user gets, and what it costs
@@ -13,8 +14,9 @@ without the key gets no session. **DTLS** on the AV channel encrypts the login a
 
 What it costs:
 
-- **One way over the network.** No message turns enhanced mode off. The only way back is to re-pair the
-  camera, which takes the camera's pair button and the handset's pairing menu.
+- **Undoing it takes the camera's pair button.** No message turns enhanced mode off by itself. With the
+  camera in pairing mode, a SETPASSWORD with its own password returns it to plain and changes nothing
+  else (kit 07 §4.3, 09 §5). Home Assistant doesn't offer that yet (`enhanced-recovery-plan.md`).
 - **It applies to every client of the camera**, including the VTech parent handset. A handset on
   **4.2.1.2 or newer** presents the authKey on every connect, derived from the AV password it logs in
   with, so it reconnects on its own. This was confirmed on a real camera (4.2.5.9) with a 4.2.1.2
@@ -108,13 +110,25 @@ nothing reaches the camera before the last one.
 
 ## The recovery procedure (shown before the switch and on every failure)
 
-1. Put the camera back into pairing: hold its pair button as the manual describes (or factory-reset
-   it), then pair it from the handset's pairing menu. This returns the camera to plain mode.
-2. Pairing gives the camera a new AV password. The integration then asks for new credentials (reauth):
-   paste the handset's pairing QR, or type the password.
-3. Without a handset: re-pair with the kit's Wi-Fi pairing tool (`07-wifi-pairing.md`). *To be written
-   up for users before this ships; until then, the third parent choice and "no handset" both assume a
-   handset is available for recovery.*
+**The text the integration shows today is wrong.** It says to re-pair the camera from the handset. A
+handset can't re-pair a camera it already holds while that is its only camera (kit 09 §7), so for the
+usual one-camera, one-handset setup that advice leads nowhere. The strings need replacing
+(`enhanced-recovery-plan.md`, which also plans recovery inside Home Assistant).
+
+What actually recovers each case (kit 09 §5 and §7):
+
+1. **Back to plain** (the user wants out, or the camera is locked out with `-68`). The owner holds the
+   camera's pair button as the manual describes; within the three minutes of pairing mode, a client
+   connects without a key, logs in with the factory default password and sends SETPASSWORD. With the
+   camera's own password, nothing else changes: Home Assistant and the handset carry on, plain. When
+   locked out, any password works, and Home Assistant then needs it (Reconfigure).
+2. **A handset that stopped connecting** while Home Assistant still connects. Home Assistant sets the
+   camera's password to the factory default; the handset connects with it and re-keys the camera with a
+   password of its own, and Home Assistant then needs the handset's new pairing QR (Reconfigure).
+
+Both are run today with the kit's tools, not from Home Assistant. **Keep the handset switched off while
+the camera is in pairing mode**: a handset that logs in during pairing mode has been seen to lose the
+camera's password afterwards (case 2 then applies).
 
 ## Connection changes needed alongside (independent of the UI)
 
@@ -162,15 +176,25 @@ switch: it wants our key or another one, and it drops its sessions just after re
 
 ## Open points
 
-- **Recovery has not been run.** Re-pairing an enhanced camera back to plain has not been done on a real
-  camera, and the text says so ("expected to return the camera to plain mode"). It tells the user to
-  re-pair the camera the way it was first set up, from the handset if there is one. The kit specifies
-  pairing without a handset (`07-wifi-pairing.md`), but has no tool for it yet.
+- **Recovery isn't in Home Assistant.** Both routes in "The recovery procedure" have been run on a real
+  camera, with the kit's tools. Plan: `enhanced-recovery-plan.md`.
+- **Pairing mode looks like changed credentials.** A camera in pairing mode answers result 6 and refuses
+  the stored password, so the connect falls back to plain, is refused, and starts reauth, though nothing
+  has changed and the camera goes back to normal when pairing mode ends. Known issue in
+  `design-notes.md`; the fix is part of the plan.
+- **A round trip to plain and back can strand the handset.** While the camera was plain, the handset froze
+  mid-session after each reconnect; later it held none of the camera's password (kit 09 §7). Logging in
+  during pairing mode is the likely cause, not confirmed. The recovery text advises switching the handset
+  off during pairing mode.
+- **A handset connected over the camera's SoftAP may not count.** The Parent unit sensor read off while
+  a handset showed live view in peer-to-peer mode, and on once it was back on the home network. Seen
+  once. If `0x75a` ignores SoftAP sessions, the five-minute check reports a working peer-to-peer handset
+  as gone, and the `parent_not_reconnected` text should say so.
+- **The five-minute handset check hasn't been run live.** The live test switched with "no handset", the
+  handset being down at the time.
 - **No-handset owners can switch.** Their lockout would need the camera to derive its key from a password
-  other than the one Home Assistant just logged in with, so the risk is small. Their recovery is
-  re-pairing the way they first set the camera up.
-- **The switch hasn't been run from Home Assistant yet.** Only from the kit's tools. The live test plan,
-  which also runs the recovery, is `enhanced-live-test.md`.
+  other than the one Home Assistant just logged in with, so the risk is small. Their way back is recovery
+  route 1.
 - **`0x75a` = 1 is taken to mean the handset holds a live session**, and so the current password.
 - **A handset session that survives the switch.** If it does, `0x75a` never drops, and the five-minute
   check passes without showing that the handset can connect afresh. A 4.2.1.2 handset was shown to
