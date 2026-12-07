@@ -11,8 +11,9 @@
 //!                                               must start on a keyframe with SPS
 //!   vtech-link talk    [camera-ip] [seconds]    talk-back: open the speaker and send A-law silence
 //!                                               (`--tone`: a quiet 440 Hz tone, which the camera plays)
-//!   vtech-link ioctrl  <camera-ip> <type-hex> <payload-hex|-> [reply-hex]
-//!                                               send one raw IOCtrl and (optionally) await a reply.
+//!   vtech-link ioctrl  <camera-ip> <type-hex> <payload-hex|-|env> [reply-hex]
+//!                                               send one raw IOCtrl and (optionally) await a reply;
+//!                                               `env` reads the payload hex from `VTECH_IOCTRL_HEX`.
 //!                                               THIS CAN CHANGE A CAMERA SETTING (e.g. 0x7ef enhanced
 //!                                               activation) — the one non-read-only command here.
 //!
@@ -362,6 +363,14 @@ fn parse_hex_u32(a: Option<&String>, what: &str) -> Result<u32, String> {
 
 fn parse_hex_bytes(a: Option<&String>) -> Result<Vec<u8>, String> {
     let s = a.map(String::as_str).unwrap_or("");
+    // `env` takes the hex from `VTECH_IOCTRL_HEX`, for payloads that carry a credential.
+    let from_env;
+    let s = if s == "env" {
+        from_env = env("VTECH_IOCTRL_HEX")?;
+        from_env.as_str()
+    } else {
+        s
+    };
     let s = s.trim_start_matches("0x");
     if s.is_empty() || s == "-" {
         return Ok(Vec::new());
