@@ -82,10 +82,6 @@ and the known issues.
 Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`), `0x7ba`.
 
 ## Open protocol questions
-- Whether the camera locks out after repeated refused logins is unknown (kit 07 §7). The pairing-mode
-  check adds a default-password login after each refused plain login: about 20 of each over five minutes
-  of pairing mode at the 15 s retry. Whether a default login during pairing mode changes the camera's
-  pairing state (ends it, or restarts its timer) is also unknown; the session closes it unused.
 - No ack is known for `0x790` (notification interval SET): it's fire-and-forget, confirmed by re-reading
   `0x792`.
 - What `0x321` carries when the camera refuses `quality = 2` while the parent unit is on is unknown;
@@ -127,7 +123,9 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
   it unused and raises `PairingMode`. The manager then retries every 15 s (`PAIRING_MODE_RETRY_S`) and
   starts reauth only once the camera has taken only the default for over five minutes
   (`PAIRING_MODE_GRACE_S`; the start is kept per entry in `hass.data`, so it spans setup retries). The
-  config flow says the camera is in pairing mode instead of "invalid credentials".
+  config flow says the camera is in pairing mode instead of "invalid credentials". The extra login is
+  harmless: the camera has no lockout on refused logins, and a login doesn't change its pairing state
+  (kit 07 §2). It must stay unused: a SETPASSWORD on it would turn an enhanced camera plain.
 - **A live view that stops bringing video is ended** after 15 s (`NO_VIDEO_S`), like one that brings no
   first keyframe within 10 s: subscribers get end of stream, and the next one sends STOP and START
   again. The loopback HTTP handler doesn't watch its client; it relies on the stream ending.
