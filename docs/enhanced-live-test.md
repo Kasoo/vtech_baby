@@ -123,7 +123,7 @@ integration shows.
   `0x602` with result 5 (wrong authKey). None was derived from the camera's password. A handset with no
   matching password never falls back and never connects.
 - **Recovery that worked: bridge through the factory default.** `0x332` over the LAN (old = current, new =
-  `26801544`): the camera re-keys, the handset's default-password attempt matches and it connects at
+  the factory default): the camera re-keys, the handset's default-password attempt matches and it connects at
   once, then rotates the camera to its own new password and sends it Wi-Fi settings (the camera drops
   off the home Wi-Fi until "Configure Wi-Fi" on the handset). Its "Connect mobile phone" QR (version 1)
   then gave HA the new password through Reconfigure; HA connects enhanced. End state: camera enhanced,
