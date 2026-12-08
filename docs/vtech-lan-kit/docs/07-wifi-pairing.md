@@ -1,20 +1,21 @@
 # 07 — First-time Wi-Fi pairing (SoftAP handoff)
 
-How a factory-fresh or factory-reset camera is brought onto a target Wi-Fi network for the first
-time **without a physical VTech parent handset**. Related material: `05-provisioning.md` for the
-per-camera credential set from a pairing QR, `10-transport-session.md` for LAN discovery
-(`IOTC_Set_LanSearchPort(32762)`) and the resulting connect sequence.
+How a camera in pairing mode (factory-fresh, reset, or put there by the pairing gesture, §2) is brought
+onto a target Wi-Fi network **without a physical VTech parent handset**. Related material:
+`05-provisioning.md` for the per-camera credential set from a pairing QR, `10-transport-session.md` for
+LAN discovery (`IOTC_Set_LanSearchPort(32762)`) and the resulting connect sequence.
 
 At the end of this flow the camera is on the target network, plain mode, with AV password `K`
 chosen by the caller. Converting it to enhanced is the separate step in `09-enhanced-activation.md`.
 
-> **Not yet run end-to-end.** The SETPASSWORD / SETWIFI handoff in §4 has not been exercised live
-> from a non-parent client; the accept conditions, field handling and replies are specified here,
-> but the one-shot handoff has not been observed from start to finish. The PSK derivation in §3 has
-> been run against a real camera. Items still unknown are called out as "not characterised".
+> **Partly run live.** The PSK derivation in §3 has been run against a real camera's SoftAP. The
+> pairing-mode login (§2) and a SETPASSWORD in pairing mode (§4.3) have been run from a non-parent
+> client, on the home LAN. SETWIFI (§4.4) has not been sent by anything but a parent handset, so the
+> full first-time handoff has not been run from start to finish. Items still unknown are called out as
+> "not characterised".
 
 > **Precautions — state changes this flow makes.**
-> - Pairing is a physical event (the camera user-manual gesture to put a camera into pairing mode).
+> - Pairing is a physical event (the pairing gesture at the camera, §2).
 > - `0x332 SETPASSWORD` **replaces the camera's AV password with K**. After it, any client holding
 >   the previous AV password (including a paired parent handset) will fail to log in with the old
 >   value: *AV-login* with the old password returns `AV_ER_WRONG_VIEWACCorPWD` (`-20009`); on an
@@ -23,18 +24,18 @@ chosen by the caller. Converting it to enhanced is the separate step in `09-enha
 >   current AV password is **not characterised**.
 > - `0x342 SETWIFI` moves the camera to a new network; a parent handset that was co-paired on the
 >   old network loses its link until the camera is re-pointed. There is no client-side opcode to roll
->   back either step; the camera returns to plain only by re-entering pairing mode (factory reset, or
->   the connection-loss fallback in §2) and taking a fresh SETPASSWORD.
+>   back either step. An enhanced camera returns to plain only by taking a SETPASSWORD in pairing mode
+>   (§4.3), which takes the pairing gesture (or the connection-loss fallback, §2).
 > - Whether any status LED on the camera changes during pairing or after SETWIFI is **not
 >   characterised**.
 
 ## 1. Lifecycle
 
 ```
-factory / factory-reset camera
+camera in pairing mode (§2)
   |
-  | camera raises its own SoftAP (WPA2-PSK, DHCP server on 192.168.71.0/24,
-  | SSID of the form VTECH_XXXX_yyyy)
+  | its own SoftAP is up (WPA2-PSK, DHCP server on 192.168.71.0/24,
+  | SSID of the form VTECH_XXXX_yyyy); it is up outside pairing mode too
   v
 client disassociates from current Wi-Fi, scans 2.4 GHz, finds VTECH_XXXX_yyyy
   |
@@ -52,23 +53,19 @@ camera on the target network, plain mode, AV password K
 
 ## 2. Preconditions
 
-- **Physical camera, in pairing mode.** The user-manual gesture to raise the SoftAP in pairing mode
-  is outside the wire protocol. On the RM5754HD it is: hold the pair button while powering the camera
-  on, until it beeps and says "Ready to start pairing"; the status light then blinks green and orange
-  alternately, fast. The camera enters
-  pairing/SoftAP mode on two camera-local conditions: its stored AV password is still the factory
-  default (fresh / factory-reset), or it fails to (re)join its configured Wi-Fi for a timeout period
-  (connection-loss fallback). **A client cannot drive a provisioned camera into pairing mode over the
-  wire** — so this flow requires either a fresh/reset camera (physical gesture) or, for a camera
-  already on a network, knowledge of its current AV password (SETPASSWORD then works without pairing
-  mode — §4.3).
+- **Physical camera, in pairing mode.** The pairing gesture is outside the wire protocol. On the
+  RM5754HD it is: hold the pair button while powering the camera on, until it beeps and says "Ready to
+  start pairing"; the status light then blinks green and orange alternately, fast. The gesture works on
+  a provisioned camera, plain or enhanced, as well as a fresh one. The camera also treats itself as
+  unprovisioned while its stored AV password is still the factory default (§4.2), and falls back to
+  pairing after failing to (re)join its configured Wi-Fi for a timeout period (connection-loss
+  fallback). **A client cannot drive a camera into pairing mode over the wire.** For a camera already on
+  a network, a client that knows its current AV password can change it without pairing mode (§4.3).
 
-  Because the connection-loss fallback also raises the SoftAP, a Wi-Fi outage (not only a factory
-  reset) can put a provisioned camera back into pairing mode, where the SETPASSWORD `oldpasswd` check
-  is bypassed (§4.3) — so a caller that reaches the SoftAP during an outage can change the AV password
-  and force the camera to plain. Whether the AV *login* that opens the session (§4.1) is itself relaxed
-  in pairing mode, or still requires the camera's current AV password, is **not characterised**; if the
-  login is still enforced, reaching the SoftAP is not by itself enough.
+  The connection-loss fallback means a Wi-Fi outage can put a provisioned camera back into a pairing
+  state. Whether that state is the same as the gesture's (the relaxed login below, the SETPASSWORD
+  `oldpasswd` bypass of §4.3, the three-minute limit) is **not characterised**. If it is, a caller that
+  reaches the SoftAP during an outage can set the AV password and force the camera to plain.
 
   **In pairing mode the login is relaxed to the factory default, whatever is stored.** The IOTC connect
   takes no authKey (an authKey connect gets result 6, `NoKeyAuth`, even on an enhanced camera), DTLS is
@@ -122,8 +119,8 @@ Example (synthetic):
 - camera wired MAC: `00:11:22:33:AB:12`
 - SoftAP BSSID:     `02:11:22:33:AB:12` (byte 0 has `0x02` set; the rest matches the wired MAC)
 
-The relation "SoftAP BSSID = wired MAC with `0x02` ORed into byte 0" is **not verified across
-cameras of this family** — do not compute the BSSID from a stored MAC; scan for it and derive the
+The relation "SoftAP BSSID = wired MAC with `0x02` ORed into byte 0" held on the one RM5754HD
+checked, but is **not verified across cameras of this family** — do not compute the BSSID from a stored MAC; scan for it and derive the
 PSK from the BSSID the scan reports.
 
 **Normalise the BSSID to upper-case hex before deriving.** Scanners (e.g. `iw`) commonly report the
@@ -295,8 +292,9 @@ handoff (§6) rather than assume it.
 Await reply `0x343 SETWIFI_RESP`, `int32 result; byte reserved[4]` (8 bytes). The camera sends
 `result = 0` **immediately, before attempting to join** — so `0x343` is a *receipt that the request
 was accepted*, **not** a confirmation that the camera reached the target network. Do not read success
-of the join from it. The camera then reconfigures Wi-Fi, tears down the SoftAP and tries to join —
-the TUTK session is lost at that point; verify connectivity afterwards (§5, §6).
+of the join from it. The camera then reconfigures Wi-Fi and tries to join, and the TUTK session is
+lost at that point; verify connectivity afterwards (§5, §6). Whether the SoftAP goes down during the
+join is **not characterised**; a provisioned camera has it up alongside its network (§2).
 
 **Revert-to-SoftAP shortcut.** An **empty `ssid`**, or the camera's built-in default AP pair
 (`SOFTAP_DEFAULT_SSID` / `SOFTAP_DEFAULT_PSK` in `../client/vtech_provision.py`), does not join a
@@ -311,8 +309,8 @@ characterised**. Note that on the retry the camera's stored AV password is now *
 in §4.3 already succeeded), not the factory default: open the retry session with `oldpasswd = K`,
 since the AV login in §4.1 uses the current password. The accepted SETPASSWORD in §4.3 also ended
 pairing mode, but the connection-loss fallback re-enters pairing mode when the join fails, so the
-SETPASSWORD `oldpasswd` bypass (§4.3) applies again on the retry. A reset is still the way to return a
-*successfully-joined* camera to pairing.
+SETPASSWORD `oldpasswd` bypass (§4.3) applies again on the retry, if that fallback state is the same as
+the gesture's (§2). A *successfully-joined* camera returns to pairing mode with the pairing gesture.
 
 ## 5. After the handoff
 
@@ -333,6 +331,8 @@ expected to change it. The §4 exchange has not been run end-to-end, so an imple
 ## 7. What is not characterised
 
 - The pairing gesture on models other than the RM5754HD (§2 gives the RM5754HD's).
+- Whether the connection-loss fallback is the same state as the gesture's pairing mode (§2).
+- Whether the SoftAP goes down while the camera joins a network after SETWIFI (§4.4).
 - What decides whether a camera in pairing mode stays on its configured network (§2).
 - Camera's rate-limit / lockout behaviour on repeated failed `oldpasswd` attempts (§4.2).
 - The retry-timeout duration before a failed join reverts to SoftAP (§4.4).

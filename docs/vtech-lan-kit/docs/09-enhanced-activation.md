@@ -253,7 +253,10 @@ if one is in use. Present it plainly, not alarmingly:
 
 - **What it adds.** In plain mode the camera uses no key authentication and no DTLS: a client still needs
   the account and AV password `K` to log in, but the IOTC session opens without a key, and the AV login and
-  IOCtrl traffic cross the LAN unencrypted, where another device on the segment can read them. Enhanced adds
+  IOCtrl traffic cross the LAN unencrypted, where another device on the segment can read them. The camera's
+  SoftAP is up alongside its network (`07-wifi-pairing.md` §2), and its WPA2 key derives from the BSSID it
+  broadcasts (§3 there), so a device within Wi-Fi range can join it, reach the camera and read the plain
+  traffic of a client that uses it (a parent handset in direct mode), without being on the LAN. Enhanced adds
   two things — an **authKey gate** on the IOTC connect (a client without the authKey cannot open a session at
   all) and **DTLS** on the AV channel (the login and control traffic are encrypted on the wire). (The
   live-view media encryption is application-level and independent of the AV-channel mode; it is expected to
