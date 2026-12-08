@@ -27,6 +27,9 @@ RECONNECT_MAX_S = 300.0
 PAIRING_MODE_RETRY_S = 15.0
 PAIRING_MODE_GRACE_S = 300.0
 
+# The README section on enhanced security and how to undo it, for the recovery text.
+RECOVERY_URL = "https://github.com/Kasoo/vtech_baby#enhanced-security"
+
 # DEVINFO models this integration has been tested with: the RM5754HD reports "RM5754". Setup
 # warns about any other (config_flow, step "untested_model").
 TESTED_MODELS = frozenset({"RM5754"})

@@ -1,6 +1,6 @@
 # Plan: recovery from enhanced mode inside Home Assistant
 
-Status: **plan**, not built. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
+Status: **plan**. Part 1 is built; Part 5 is done in its interim form (the text points at the README). It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
 `enhanced-live-test.md`. The protocol facts are in the kit: `07-wifi-pairing.md` §2 and §4.3, and
 `09-enhanced-activation.md` §5 and §7.
 
@@ -12,6 +12,10 @@ routes that do work need a client that holds the camera's password, which Home A
 Assistant can run them, with the owner at the camera for the pairing gesture where one is needed.
 
 ## Part 1: don't start reauth for pairing mode (prerequisite, a bug fix)
+
+**Built** (2026-12-08), as below except the Connection sensor attribute: the session raises `PairingMode`,
+the manager retries every 15 s and starts reauth after five minutes, and the config flow names pairing
+mode. `design-notes.md`, "Known issues", describes it. Not yet seen live.
 
 A camera in pairing mode answers result 6 to an authKey connect and accepts only `admin` / factory
 default. The manager falls back to plain, the login is refused, and reauth starts at once
@@ -92,6 +96,10 @@ LAN search on 192.168.71.0/24, the `admin` / default login, `0x332`. It also cov
 Assistant.
 
 ## Part 5: the text
+
+**Interim version done** (2026-12-08): the strings point at the README's "Enhanced security" section,
+which gives both routes by hand (kit 09 §5 and §7, with the `vtech-link` CLI). When Parts 2 and 3 ship,
+point the strings at their menu entries instead.
 
 Replace the recovery text in `strings.json` / `translations/en.json`: the intro (`enhanced`), the
 confirm step and its checkbox, `enhanced_locked_out`, `enhanced_unknown`, `parent_not_reconnected`.

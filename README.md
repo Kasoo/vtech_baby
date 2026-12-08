@@ -71,6 +71,46 @@ option is used. Home Assistant then can't connect, and asks you to re-pair the c
 **Reconfigure** button in **Settings → Devices & services**, which you can also use at any time. Select it,
 scan the camera's current QR code on the parent unit, and paste the text in, or type the new password.
 
+## Enhanced security
+
+A camera in plain mode accepts a connection from any device on your network that knows its UID, and the
+login and commands cross the network unencrypted. In enhanced mode the camera checks a key before it accepts
+a connection, and encrypts the login and commands. For a camera in plain mode on supported firmware, **Settings
+→ Repairs** offers the switch. It applies to every client, the parent handset included.
+
+**Pairing mode.** On the RM5754HD, holding the pair button while you power the camera on, until it says
+"Ready to start pairing" (the light blinks green and orange), puts it in pairing mode for about three
+minutes. In pairing mode it refuses its own password and takes only the factory default. Home Assistant
+waits for it to end, then reconnects. Keep the parent handset switched off while the camera is in pairing
+mode: a handset that connects then can lose the camera's password.
+
+**Undoing it.** Home Assistant can't do this yet. Nothing turns enhanced mode off over the network, but the
+camera returns to plain mode, keeping its password, when a client sends it that password while it is in
+pairing mode:
+
+1. Switch the parent handset off.
+2. Put the camera in pairing mode.
+3. Within the three minutes, connect without a key, log in as `admin` with the factory default password
+   (`FACTORY_AV_PASSWORD` in [`vtech_provision.py`](docs/vtech-lan-kit/client/vtech_provision.py)), and send
+   SETPASSWORD (`0x332`) with the camera's current password as the new one. Do it from a computer on your
+   network, or, if the camera has left it, on the camera's own Wi-Fi. The steps and the payload are in the
+   protocol kit ([enhanced activation §5](docs/vtech-lan-kit/docs/09-enhanced-activation.md),
+   [Wi-Fi pairing §3 and §4.3](docs/vtech-lan-kit/docs/07-wifi-pairing.md)). The `ioctrl` command of the
+   `vtech-link` command-line tool can send it; it is built from source (`vtech-link/cli`).
+4. Switch the handset back on. It and Home Assistant reconnect in plain mode.
+
+If the camera refuses Home Assistant's key after the switch, the same steps with any new password recover it:
+then give Home Assistant that password (**Reconfigure**, type the password).
+
+**If the parent handset stops connecting** while Home Assistant still connects, a handset can't re-pair the
+camera: it refuses to re-add a camera it already holds, and won't remove its only one. Instead, set the
+camera's password to the factory default (SETPASSWORD from its current password), with the handset on. The
+handset then connects and gives the camera a new password of its own, and Wi-Fi settings: if it has none
+(it connects straight to the camera), the camera leaves your network until you use the handset's Wi-Fi
+setup. Home Assistant then asks for the new credentials: scan the handset's QR code as above. Don't leave
+the camera on the factory default if the handset doesn't take over: set its password back
+([protocol kit, enhanced activation §7](docs/vtech-lan-kit/docs/09-enhanced-activation.md)).
+
 ## Hold to talk
 
 Add a **Manual** card to a dashboard:

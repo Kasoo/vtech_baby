@@ -52,6 +52,7 @@ from .const import (
     QUALITY_REREAD_S,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
+    RECOVERY_URL,
     SELF_TRIGGER_S,
     SIGNAL_EVENT,
     TESTED_MODELS,
@@ -684,7 +685,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
             ir.async_create_issue(self.hass, DOMAIN, ISSUE_ENHANCED_FAILED.format(self.config_entry.entry_id),
                                   is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.ERROR,
                                   translation_key=f"enhanced_{outcome}",
-                                  translation_placeholders={"name": self.config_entry.title})
+                                  translation_placeholders={"name": self.config_entry.title,
+                                                            "recovery": RECOVERY_URL})
         elif outcome == "enhanced":
             self._delete_issue(ISSUE_ENHANCED_AVAILABLE)
             if self.session is not None and self.session.plain:     # the camera kept our plain session
@@ -738,7 +740,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         ir.async_create_issue(self.hass, DOMAIN, ISSUE_PARENT_NOT_BACK.format(self.config_entry.entry_id),
                               is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
                               translation_key="parent_not_reconnected",
-                              translation_placeholders={"name": self.config_entry.title})
+                              translation_placeholders={"name": self.config_entry.title, "recovery": RECOVERY_URL})
 
     # Commands
     async def async_command(self, fn: Callable[..., Any], *args: Any) -> Any:

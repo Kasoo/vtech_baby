@@ -60,7 +60,7 @@
       },
       "enhanced": {
         "title": "Enhanced security for {name}",
-        "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**It is one way.** Nothing turns it off again over the network. The way back is to re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
+        "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that yet: the README's [Enhanced security]({recovery}) section shows how.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
       },
       "enhanced_camera": {
         "title": "Has this camera run in enhanced mode?",
@@ -78,9 +78,9 @@
       },
       "enhanced_confirm": {
         "title": "Switch {name} to enhanced security?",
-        "description": "Home Assistant can't undo this. If the camera or the handset can't connect afterwards, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
+        "description": "If the camera or the handset can't connect afterwards, the README's [Enhanced security]({recovery}) section shows how to recover. It needs you at the camera to press its pair button. Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
         "data": {
-          "can_repair": "I can reach the camera (and the handset, if I use one) to re-pair it if I need to"
+          "can_repair": "I can reach the camera to press its pair button if I need to"
         }
       }
     },
@@ -105,8 +105,8 @@
       "enhanced_not_connected": "{name} isn't connected right now, so nothing was changed. Try again once it is.",
       "enhanced_camera_unsupported": "Nothing was changed. The switch is offered for firmware {min_camera} or newer, or for a camera known to have run enhanced mode before.",
       "enhanced_still_plain": "The camera didn't switch: it is still in plain mode and nothing changed.",
-      "enhanced_locked_out": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.",
-      "enhanced_unknown": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.",
+      "enhanced_locked_out": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, put the camera in pairing mode (hold its pair button while powering it on) and give it a password then: the README's [Enhanced security]({recovery}) section shows how. Then give Home Assistant that password (Reconfigure). Keep the parent handset switched off until that is done.",
+      "enhanced_unknown": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, the camera may be refusing Home Assistant's key: the README's [Enhanced security]({recovery}) section shows how to recover.",
       "enhanced_enabled": "{name} now uses enhanced security. If you use a parent handset, check that it still shows the picture: Repairs says so if it hasn't connected again within five minutes.",
       "enhanced_parent_not_connected": "The parent handset disconnected from the camera before the switch, so nothing was changed. Switch it on, wait until it shows the picture, then try again."
     },
@@ -274,7 +274,7 @@
         "step": {
           "enhanced": {
             "title": "Enhanced security for {name}",
-            "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**It is one way.** Nothing turns it off again over the network. The way back is to re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
+            "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that yet: the README's [Enhanced security]({recovery}) section shows how.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
           },
           "enhanced_camera": {
             "title": "Has this camera run in enhanced mode?",
@@ -292,9 +292,9 @@
           },
           "enhanced_confirm": {
             "title": "Switch {name} to enhanced security?",
-            "description": "Home Assistant can't undo this. If the camera or the handset can't connect afterwards, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
+            "description": "If the camera or the handset can't connect afterwards, the README's [Enhanced security]({recovery}) section shows how to recover. It needs you at the camera to press its pair button. Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
             "data": {
-              "can_repair": "I can reach the camera (and the handset, if I use one) to re-pair it if I need to"
+              "can_repair": "I can reach the camera to press its pair button if I need to"
             }
           }
         },
@@ -312,23 +312,23 @@
           "enhanced_parent_not_connected": "The parent handset disconnected from the camera before the switch, so nothing was changed. Switch it on, wait until it shows the picture, then try again.",
           "enhanced_camera_unsupported": "Nothing was changed. The switch is offered for firmware {min_camera} or newer, or for a camera known to have run enhanced mode before.",
           "enhanced_still_plain": "The camera didn't switch: it is still in plain mode and nothing changed.",
-          "enhanced_locked_out": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.",
-          "enhanced_unknown": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera.",
+          "enhanced_locked_out": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, put the camera in pairing mode (hold its pair button while powering it on) and give it a password then: the README's [Enhanced security]({recovery}) section shows how. Then give Home Assistant that password (Reconfigure). Keep the parent handset switched off until that is done.",
+          "enhanced_unknown": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, the camera may be refusing Home Assistant's key: the README's [Enhanced security]({recovery}) section shows how to recover.",
           "entry_removed": "This camera is no longer set up."
         }
       }
     },
     "enhanced_locked_out": {
       "title": "{name} refuses Home Assistant's key",
-      "description": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera."
+      "description": "The camera switched to enhanced security but refuses the key Home Assistant derives from its password, so nothing can connect to it. To recover, put the camera in pairing mode (hold its pair button while powering it on) and give it a password then: the README's [Enhanced security]({recovery}) section shows how. Then give Home Assistant that password (Reconfigure). Keep the parent handset switched off until that is done."
     },
     "enhanced_unknown": {
       "title": "{name} hasn't answered since the switch to enhanced security",
-      "description": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera."
+      "description": "The camera hasn't answered since the switch, so whether it switched isn't known yet. Home Assistant keeps trying to connect, in either mode, and this clears once it does. Check that the camera is powered on and on the network. If it is, and Home Assistant still can't connect after a few minutes, the camera may be refusing Home Assistant's key: the README's [Enhanced security]({recovery}) section shows how to recover."
     },
     "parent_not_reconnected": {
       "title": "The parent handset hasn't connected to {name} since the switch",
-      "description": "The camera switched to enhanced security and the parent handset hasn't connected since. Switch the handset off and on again. If it still can't show the picture, its firmware may not support enhanced mode. To recover, re-pair the camera the way it was first set up: hold its pair button as its manual describes (or factory-reset it) and pair it again, from the parent handset if you use one. Home Assistant then asks for the camera's new credentials: give it the new pairing QR. Re-pairing is expected to return the camera to plain mode, but that hasn't yet been tried on a real camera."
+      "description": "The camera switched to enhanced security and the parent handset hasn't connected since. Switch the handset off and on again. If it shows the picture, ignore this. If it doesn't, its firmware may not support enhanced mode, or it may have lost the camera's password: the README's [Enhanced security]({recovery}) section shows how to get it connecting again."
     }
   },
   "services": {
@@ -352,7 +352,7 @@
       "options": {
         "none": "No, I don't use a parent handset",
         "supported": "Yes, and its Parent Unit Version is 4.2.1.2 or newer",
-        "accept_risk": "Yes, but it's older or I can't check: I accept it may stop connecting until I re-pair the camera"
+        "accept_risk": "Yes, but it's older or I can't check: I accept it may stop connecting, and that fixing that needs the camera's pair button"
       }
     }
   }

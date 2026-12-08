@@ -1,8 +1,9 @@
 """The opt-in switch to enhanced security (kit 09; design: docs/enhanced-opt-in.md).
 
 The same steps run from the reconfigure menu and from the Repairs issue that offers the switch. The user
-sees what it adds, the one-way nature and the recovery before any choice. The steps then settle camera
-support, the parent handset and a final confirmation, and only then send the switch.
+sees what it adds, that undoing it needs the camera's pair button, and how to recover, before any choice.
+The steps then settle camera support, the parent handset and a final confirmation, and only then send the
+switch.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
 
-from .const import MIN_CAMERA_FW, MIN_PARENT_FW
+from .const import MIN_CAMERA_FW, MIN_PARENT_FW, RECOVERY_URL
 
 if TYPE_CHECKING:
     from .manager import CameraManager
@@ -59,7 +60,7 @@ class EnhancedSteps:
         manager = manager_of(entry)
         dev = manager.session.devinfo if manager is not None and manager.session is not None else None
         return {"name": entry.title, "firmware": (dev.firmware if dev else None) or "unknown",
-                "min_camera": MIN_CAMERA_FW, "min_parent": MIN_PARENT_FW}
+                "min_camera": MIN_CAMERA_FW, "min_parent": MIN_PARENT_FW, "recovery": RECOVERY_URL}
 
     async def async_step_enhanced(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         entry = self._enhanced_entry()

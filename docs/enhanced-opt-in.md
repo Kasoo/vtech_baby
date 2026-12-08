@@ -110,10 +110,9 @@ nothing reaches the camera before the last one.
 
 ## The recovery procedure (shown before the switch and on every failure)
 
-**The text the integration shows today is wrong.** It says to re-pair the camera from the handset. A
-handset can't re-pair a camera it already holds while that is its only camera (kit 09 §7), so for the
-usual one-camera, one-handset setup that advice leads nowhere. The strings need replacing
-(`enhanced-recovery-plan.md`, which also plans recovery inside Home Assistant).
+The integration's text points at the README's "Enhanced security" section, which gives both routes
+below. (It used to say to re-pair the camera from the handset, which a handset can't do while the camera
+is its only one, kit 09 §7.) Running them from Home Assistant is planned (`enhanced-recovery-plan.md`).
 
 What actually recovers each case (kit 09 §5 and §7):
 
