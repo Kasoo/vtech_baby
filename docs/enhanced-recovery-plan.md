@@ -19,7 +19,7 @@ mode. `design-notes.md`, "Known issues", describes it. Not yet seen live.
 
 A camera in pairing mode answers result 6 to an authKey connect and accepts only `admin` / factory
 default. The manager falls back to plain, the login is refused, and reauth starts at once
-(`design-notes.md`, "Known issues"). Pairing mode ends by itself after about three minutes.
+(`design-notes.md`, "Known issues"). Pairing mode ends by itself after 180 seconds.
 
 - On a refused AV login, try one more login: keyless, `admin`, factory default. If it is accepted, the
   camera is in pairing mode (or unprovisioned). Close that session at once, send nothing on it, and
@@ -54,11 +54,12 @@ Shown while the entry is enhanced, beside the credential options.
 Locked out (`enhanced_failed`): the same steps fix it, since pairing mode ignores the old password.
 The issue's fix flow can run them, with `new` = the entry's password.
 
-**Unknown, and the reason this needs a live test first:** whether the camera stays on the home LAN in
-pairing mode. It did once and didn't once (kit 07 §2). If it can leave, Home Assistant may never see it,
-and this route needs a client on the camera's SoftAP. That is a kit tool (Part 4), not something Home
-Assistant can do. Before building Part 2, put the camera into pairing mode a few times and watch whether
-the NAS keeps reaching it.
+**Reachability, still to time live:** the camera stays on its home network in pairing mode (kit 07 §2),
+but the gesture is made at power-on, so it is reachable only once it has rejoined, some way into the 180
+seconds. (One live run didn't find it on the LAN during pairing mode; the rejoin time may explain it.)
+Before building Part 2, make the gesture a few times and time when the NAS first reaches the camera: if
+that leaves too little of the 180 seconds, this route needs a client on the camera's SoftAP, a kit tool
+(Part 4).
 
 ## Part 3: Reconfigure → "Reconnect the parent handset"
 

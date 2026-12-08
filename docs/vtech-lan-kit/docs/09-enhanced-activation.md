@@ -138,7 +138,7 @@ Decision ladder:
   no variant with a non-zero body. The way back to plain is a SETPASSWORD while the camera is in pairing
   mode, which clears the enhanced flag (`07-wifi-pairing.md` §4.3). It needs the owner at the camera for
   the pairing gesture, and nothing else:
-  1. The owner puts the camera into pairing mode (`07-wifi-pairing.md` §2); it lasts about three minutes.
+  1. The owner puts the camera into pairing mode (`07-wifi-pairing.md` §2); it lasts 180 seconds.
   2. Connect without an authKey, on the home LAN or else the camera's SoftAP, and log in as `admin` with
      the factory default password (the only login pairing mode accepts).
   3. Send `0x332` with `newpasswd` = the camera's current password `K` (`oldpasswd` is ignored in pairing
