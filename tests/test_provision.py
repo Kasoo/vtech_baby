@@ -155,8 +155,8 @@ def test_parity_with_kit(pwd):
     ours, theirs = provision.provision(qr), kit.provision_from_qr(qr)
     assert (ours.uid, ours.av_password, ours.authkey, ours.account) == \
         (theirs.uid, theirs.av_password, theirs.authkey, theirs.account)
-    assert (provision.QR_AES_KEY, provision.QR_AES_IV, provision.HKDF_MASTER_KEY) == \
-        (kit.QR_AES_KEY, kit.QR_AES_IV, kit.HKDF_MASTER_KEY)
+    assert (provision.QR_AES_KEY, provision.QR_AES_IV, provision.HKDF_MASTER_KEY, provision.FACTORY_AV_PASSWORD) == \
+        (kit.QR_AES_KEY, kit.QR_AES_IV, kit.HKDF_MASTER_KEY, kit.FACTORY_AV_PASSWORD)
 
 
 

@@ -47,6 +47,8 @@ from .const import (
     PARENT_CHECK_S,
     PARENT_RECONNECT_S,
     NOTIFY_INTERVAL_S,
+    PAIRING_MODE_GRACE_S,
+    PAIRING_MODE_RETRY_S,
     QUALITY_REREAD_S,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
@@ -61,6 +63,7 @@ from .vtech_lan.errors import (
     AuthFailed,
     AuthUnanswered,
     MediaError,
+    PairingMode,
     ProtocolError,
     RequestTimeout,
     SessionGone,
@@ -81,6 +84,7 @@ class SetupError(Exception):
 
 
 DATA_HUB = f"{DOMAIN}_hub"
+DATA_PAIRING_SINCE = f"{DOMAIN}_pairing_since"   # entry_id -> when its camera was first seen in pairing mode
 
 
 def get_hub(hass: HomeAssistant) -> Hub:
@@ -336,6 +340,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
             await self.hass.async_add_executor_job(session.close)
             raise SessionGone("session lost while reading the camera's state", call="connect")
         self.session, self.failures, self.last_error, self._auth_unanswered = session, 0, None, 0
+        self._pairing_mode_ended()
         _LOG.info("%s: connected via %s (%s)", self.name, state.connection_mode, state.devinfo)
         if session.plain != self.config_entry.data.get(CONF_PLAIN, False):
             # The camera is in the other security mode: connect that way from the start next time.
@@ -360,16 +365,37 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
                 await self._async_connect()
                 return
             except AuthUnanswered as err:
+                self._pairing_mode_ended()
                 self._auth_unanswered += 1
                 if self._auth_unanswered >= AUTH_UNANSWERED_TRIES:
                     raise ConfigEntryAuthFailed(f"camera rejected the credentials: {err}") from err
                 _LOG.debug("%s: password check unanswered (%d/%d); trying again", self.name,
                            self._auth_unanswered, AUTH_UNANSWERED_TRIES)
             except AuthFailed as err:
+                self._pairing_mode_ended()
                 raise ConfigEntryAuthFailed(f"camera rejected the credentials: {err}") from err
+            except PairingMode as err:
+                self.last_error = str(err)
+                if self._pairing_mode_outlasted():
+                    raise ConfigEntryAuthFailed(f"camera rejected the credentials: {err}") from err
+                raise ConfigEntryNotReady("the camera is in pairing mode") from err
             except VtechError as err:
+                self._pairing_mode_ended()
                 self.last_error = str(err)
                 raise ConfigEntryNotReady(f"cannot connect to the camera: {err}") from err
+
+    def _pairing_mode_outlasted(self) -> bool:
+        """Note that the camera is in pairing mode. True once it has been for longer than pairing mode
+        lasts: then the stored password is wrong. Kept per entry, across setup attempts."""
+        since = self.hass.data.setdefault(DATA_PAIRING_SINCE, {})
+        if self.config_entry.entry_id not in since:
+            _LOG.info("%s: the camera is in pairing mode; waiting for it to end", self.name)
+            since[self.config_entry.entry_id] = time.monotonic()
+        return time.monotonic() - since[self.config_entry.entry_id] > PAIRING_MODE_GRACE_S
+
+    def _pairing_mode_ended(self) -> None:
+        """Any outcome but pairing mode ends an episode: the next one gets the full grace."""
+        self.hass.data.get(DATA_PAIRING_SINCE, {}).pop(self.config_entry.entry_id, None)
 
     async def _async_update_data(self) -> CameraState:
         """A full re-read (homeassistant.update_entity). Never polled: update_interval is None."""
@@ -532,7 +558,19 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
             try:
                 await self._async_connect()
                 return
+            except PairingMode as err:
+                self._auth_unanswered = 0
+                self.failures += 1
+                self.last_error = str(err)
+                if self._pairing_mode_outlasted():
+                    _LOG.warning("%s: the camera has accepted only the factory default password for over %d "
+                                 "minutes; starting re-authentication", self.name, PAIRING_MODE_GRACE_S // 60)
+                    self.config_entry.async_start_reauth(self.hass)
+                    return
+                delay = PAIRING_MODE_RETRY_S
+                continue
             except AuthFailed as err:
+                self._pairing_mode_ended()
                 self.last_error = str(err)
                 if isinstance(err, AuthUnanswered):
                     self._auth_unanswered += 1
@@ -544,6 +582,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
                 _LOG.debug("%s: password check unanswered (%d/%d); trying again", self.name,
                            self._auth_unanswered, AUTH_UNANSWERED_TRIES)
             except VtechError as err:
+                self._pairing_mode_ended()
                 self._auth_unanswered = 0
                 self.failures += 1
                 self.last_error = str(err)

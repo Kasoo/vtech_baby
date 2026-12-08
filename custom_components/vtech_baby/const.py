@@ -22,6 +22,10 @@ SDK_DIRS = (("vtech_baby", "sdk"), ("vtech_baby", "lib"))
 KEEPALIVE_S = 20.0
 RECONNECT_MIN_S = 10.0
 RECONNECT_MAX_S = 300.0
+# Pairing mode lasts about three minutes (kit 07 §2): retry often while it lasts, and ask for new
+# credentials only if it outlasts this.
+PAIRING_MODE_RETRY_S = 15.0
+PAIRING_MODE_GRACE_S = 300.0
 
 # DEVINFO models this integration has been tested with: the RM5754HD reports "RM5754". Setup
 # warns about any other (config_flow, step "untested_model").

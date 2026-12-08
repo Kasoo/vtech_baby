@@ -90,6 +90,18 @@ if that happens, drop the authKey and reconnect keyless rather than retrying wit
 in plain mode (`security_mode = 0`); the AV password comes from the QR, and a wrong AV password is an explicit
 `AV_ER_WRONG_VIEWACCorPWD` (`-20009`).
 
+**Pairing mode looks like wrong credentials.** For about three minutes after the owner's pairing gesture
+(`07-wifi-pairing.md` §2), the camera answers any authKey with `-69` and accepts only `admin` with the
+factory default password, so the stored password gets `-20009` even though it is still right; afterwards the
+camera is back in its stored mode with its stored password. Before starting re-authentication after a plain
+`-20009`, try one keyless login with the factory default (unless that is the stored password). If it is
+accepted, close that session without sending anything, mark entities unavailable, and retry the normal
+connect every 15 seconds or so. Start re-authentication only if the camera still takes only the default
+after about five minutes: then its stored password is the default (it was reset, or another client set the
+default). A re-pair by another client sets a new password and ends pairing mode, so the default login is
+refused at once and re-authentication starts without the wait. Any other failure of the default login
+(unreachable, no free session) says nothing about the credentials: treat it as a failed connect.
+
 Other points:
 - **A handshake that goes silent at the password check is ambiguous (enhanced/DTLS mode only).** In DTLS mode
   the camera answers a wrong AV password by not answering, and a lost reply looks the same. Try the connect

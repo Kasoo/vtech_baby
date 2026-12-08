@@ -20,6 +20,7 @@ QR_AES_KEY = bytes.fromhex("853bc0248503eea465877351f3ae6fe1")
 QR_AES_IV = bytes.fromhex("384ce8a20d21a518997189cf62413a0f")
 HKDF_MASTER_KEY = bytes.fromhex("45c9d8785a856d4ee1247d91e094175c")
 AV_ACCOUNT = "admin"  # fixed for the RM series
+FACTORY_AV_PASSWORD = "26801544"  # the AV password of an unprovisioned camera, and the only one pairing mode takes
 
 QR_VERSION = 0x05             # TLV records, several cameras, enhanced or plain
 QR_VERSION_V1 = 0x01          # comma-separated records; every camera plain

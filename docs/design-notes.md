@@ -82,6 +82,10 @@ and the known issues.
 Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`), `0x7ba`.
 
 ## Open protocol questions
+- Whether the camera locks out after repeated refused logins is unknown (kit 07 §7). The pairing-mode
+  check adds a default-password login after each refused plain login: about 20 of each over five minutes
+  of pairing mode at the 15 s retry. Whether a default login during pairing mode changes the camera's
+  pairing state (ends it, or restarts its timer) is also unknown; the session closes it unused.
 - No ack is known for `0x790` (notification interval SET): it's fire-and-forget, confirmed by re-reading
   `0x792`.
 - What `0x321` carries when the camera refuses `quality = 2` while the parent unit is on is unknown;
@@ -114,13 +118,16 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
   the DTLS handshake (`av_auth_failed`/`dtls_silent`, `AuthUnanswered`), and a lost reply looks the
   same. The manager starts reauth only after three in a row (`AUTH_UNANSWERED_TRIES`): at setup they
   are tried back to back, on reconnect with the usual backoff. An explicit rejection (a DTLS alert, a
-  refused login, a wrong authKey) starts reauth at once. The config flow's probe isn't retried.
-- **Pairing mode starts reauth.** While the owner has the camera in pairing mode (about three minutes),
-  it answers an authKey connect with result 6 and accepts only the factory default password (kit 07 §2).
-  The connect falls back to plain, the login is refused, and the refusal starts reauth at once, though
-  the stored credentials are still right and the camera returns to them when pairing mode ends. Planned
-  fix: treat result 6 followed by a refused login on an entry that isn't known to be plain as possible
-  pairing mode, and retry for a few minutes before reauth (`enhanced-recovery-plan.md`).
+  refused login that is not pairing mode, a wrong authKey) starts reauth at once. The config flow's
+  probe isn't retried.
+- **Pairing mode is waited out, not reauth.** While the owner has the camera in pairing mode (about three
+  minutes) it answers an authKey connect with result 6 and accepts only the factory default password
+  (kit 07 §2), so the stored password is refused though it is still right. After a refused plain login
+  the session tries one keyless login with the factory default; if the camera takes it, the session closes
+  it unused and raises `PairingMode`. The manager then retries every 15 s (`PAIRING_MODE_RETRY_S`) and
+  starts reauth only once the camera has taken only the default for over five minutes
+  (`PAIRING_MODE_GRACE_S`; the start is kept per entry in `hass.data`, so it spans setup retries). The
+  config flow says the camera is in pairing mode instead of "invalid credentials".
 - **A live view that stops bringing video is ended** after 15 s (`NO_VIDEO_S`), like one that brings no
   first keyframe within 10 s: subscribers get end of stream, and the next one sends STOP and START
   again. The loopback HTTP handler doesn't watch its client; it relies on the stream ending.

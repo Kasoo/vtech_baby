@@ -36,7 +36,7 @@ from .const import (
 from .enhanced import EnhancedSteps, can_offer
 from .manager import SetupError, async_load, async_probe
 from .vtech_lan import provision, report
-from .vtech_lan.errors import AuthFailed, Unreachable, VtechError
+from .vtech_lan.errors import AuthFailed, PairingMode, Unreachable, VtechError
 from .vtech_lan.hub import Hub
 
 _LOG = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 MANUAL_SCHEMA = vol.Schema({vol.Required(CONF_UID): str, vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 PASSWORD_SCHEMA = vol.Schema({vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 _UID_RE = re.compile(r"[A-Z0-9]{20}")          # the 20-character Kalay UID, upper case
-_NO_REPORT = {"invalid_uid", "wrong_camera"}  # errors the user can fix without telling us
+_NO_REPORT = {"invalid_uid", "wrong_camera", "pairing_mode"}  # errors the user can fix without telling us
 _STAY = {"invalid_uid"}                       # errors the form shows itself; the rest go back to the menu
 
 
@@ -254,6 +254,8 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
                 errors = {"base": "invalid_auth"}
             elif isinstance(err, Unreachable):
                 errors = {"base": "cannot_connect"}
+            elif isinstance(err, PairingMode):
+                errors = {"base": "pairing_mode"}
             else:
                 _LOG.exception("unexpected error testing the camera connection")
                 errors = {"base": "unknown"}

@@ -36,6 +36,12 @@ class AuthUnanswered(AuthFailed):
     but a lost reply looks the same: try again a few times before asking for new credentials."""
 
 
+class PairingMode(VtechError):
+    """The camera refused the stored password but took the factory default: it is in pairing mode, which
+    ends by itself after about three minutes (or it was never provisioned). Retry; it is a credentials
+    problem only if it lasts."""
+
+
 class CapacityExceeded(VtechError):
     """Session or channel capacity exhausted, locally or on the camera."""
 

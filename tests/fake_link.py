@@ -16,6 +16,7 @@ from vtech_lan.media import is_keyframe
 
 import fake_camera
 from fake_camera import FakeCamera
+from vtech_lan.provision import FACTORY_AV_PASSWORD
 
 
 class LinkError(Exception):
@@ -298,6 +299,7 @@ class FakeLinkModule:
         self.camera = camera or FakeCamera()
         self.connect_error: LinkError | None = None
         self.plain_camera = False               # the camera uses no key authentication and no DTLS
+        self.pairing_mode = False               # no key authentication; a plain login only with the factory default
         self.opened: list[FakeLink] = []
         self.connects: list[dict] = []
         self.log_level = 20
@@ -305,11 +307,20 @@ class FakeLinkModule:
     def connect(self, uid, authkey, password, account="admin", *, connect_timeout=15.0, av_timeout=30.0,
                 search_port=32762, peer_hint=None, interface=None, plain=False):
         self.connects.append({"uid": uid, "authkey": authkey, "account": account, "peer_hint": peer_hint,
-                              "connect_timeout": connect_timeout, "av_timeout": av_timeout, "plain": plain})
+                              "connect_timeout": connect_timeout, "av_timeout": av_timeout, "plain": plain,
+                              "password": password})
         if not plain and len(authkey) != 8:
             raise LinkError("invalid_argument", "authkey must be 8 characters")
         if self.connect_error is not None:
             raise self.connect_error
+        if self.pairing_mode:
+            if not plain:
+                raise LinkError("iotc_rejected", "no_key_auth", -69)
+            if password != FACTORY_AV_PASSWORD:
+                raise LinkError("av_auth_failed", "login_rejected:3", -20009)
+            link = FakeLink(self, uid, peer_hint)
+            self.opened.append(link)
+            return link
         if self.plain_camera and not plain:
             raise LinkError("iotc_rejected", "no_key_auth", -69)
         if plain and not self.plain_camera:

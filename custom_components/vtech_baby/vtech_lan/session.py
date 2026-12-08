@@ -26,7 +26,9 @@ import time
 from typing import Any, Callable, NamedTuple
 
 from . import ops, provision
-from .errors import ProtocolError, RequestTimeout, SessionGone, VtechError, from_link, is_panic
+from .errors import (
+    AuthFailed, PairingMode, ProtocolError, RequestTimeout, SessionGone, VtechError, from_link, is_panic,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -418,12 +420,49 @@ class LinkSession(SessionBase):
                     raise
                 self.link = self._connect()
         except self._module.LinkError as e:
+            err = from_link(e, "connect")
+            if self._login_refused(err) and self._factory_login():
+                raise PairingMode("connect failed (the camera is in pairing mode)", call="connect", code=err.code,
+                                  kind="pairing_mode", detail=err.detail) from None
+            raise err from None
+        except BaseException as e:
+            if not is_panic(e):
+                raise
+            _LOG.error("%s: vtech-link panicked in connect: %s", self.name, e)
+            raise VtechError("connect failed (vtech-link panicked)", call="connect") from e
+
+    def _login_refused(self, err: VtechError) -> bool:
+        """A plain connect whose password the camera refused, with a password other than the default."""
+        return (self._plain and isinstance(err, AuthFailed) and (err.detail or "").startswith("login_rejected")
+                and self._password != provision.FACTORY_AV_PASSWORD)
+
+    def _factory_login(self) -> bool:
+        """Whether the camera takes a plain login with the factory default password, as it does in pairing
+        mode (kit 07 §2). The session is closed at once, with nothing sent on it. A failure other than a
+        refused login is raised: it says nothing about the credentials."""
+        try:
+            link = self._module.connect(
+                self._uid, "", provision.FACTORY_AV_PASSWORD, provision.AV_ACCOUNT,
+                connect_timeout=float(self.connect_timeout_s), av_timeout=float(self.av_timeout_s),
+                peer_hint=self._peer_hint, plain=True)
+        except self._module.LinkError as e:
+            if getattr(e, "kind", "") == "av_auth_failed":
+                return False
             raise from_link(e, "connect") from None
         except BaseException as e:
             if not is_panic(e):
                 raise
             _LOG.error("%s: vtech-link panicked in connect: %s", self.name, e)
             raise VtechError("connect failed (vtech-link panicked)", call="connect") from e
+        try:
+            link.close()
+        except self._module.LinkError:
+            pass
+        except BaseException as e:
+            if not is_panic(e):
+                raise
+            _LOG.error("%s: vtech-link panicked in close: %s", self.name, e)
+        return True
 
     def _connect(self) -> Any:
         # `plain` only when set, so an enhanced connect also works with a module that predates it.

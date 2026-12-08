@@ -1471,3 +1471,185 @@ async def test_the_repairs_offer_runs_the_same_switch(hass: HomeAssistant, fake)
     assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, KEY)
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
     await unload(hass, entry)
+
+
+# ── Pairing mode: the camera takes only the factory default for a few minutes ──
+def reauth_started(hass):
+    return any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress())
+
+
+def factory_logins(fake):
+    return [c for c in fake.connects if c["password"] == provision.FACTORY_AV_PASSWORD]
+
+
+@pytest.fixture
+def quick_pairing_retry():
+    with patch.object(mgr, "PAIRING_MODE_RETRY_S", 0.05):
+        yield
+
+
+async def test_pairing_mode_on_reconnect_is_waited_out(hass: HomeAssistant, fake, quick_pairing_retry):
+    """A camera in pairing mode refuses the stored password; Home Assistant checks the factory default is
+    taken, closes that session unused, and retries until pairing mode ends, without asking for credentials."""
+    entry = await setup_entry(hass)
+    opened = len(fake.opened)
+    fake.pairing_mode = True
+    fake.kill()
+    await wait_until(lambda: entry.runtime_data.failures >= 3)
+    assert not reauth_started(hass)
+    probes = factory_logins(fake)
+    assert probes and all(c["plain"] and c["account"] == "admin" for c in probes)
+    probe_links = fake.opened[opened:]                              # the only logins pairing mode takes
+    assert probe_links and all(link.closed and not link.sent for link in probe_links)
+    assert "pairing mode" in entry.runtime_data.last_error
+    fake.pairing_mode = False
+    await wait_until(lambda: hass.states.get(TEMP).state == "21")
+    assert not reauth_started(hass)
+    assert entry.data[CONF_PLAIN] is False                          # still enhanced
+    assert mgr.DATA_PAIRING_SINCE not in hass.data or entry.entry_id not in hass.data[mgr.DATA_PAIRING_SINCE]
+    await unload(hass, entry)
+
+
+async def test_pairing_mode_that_lasts_starts_reauth(hass: HomeAssistant, fake, quick_pairing_retry):
+    """A camera that keeps taking only the factory default is not coming back to the stored password."""
+    entry = await setup_entry(hass)
+    with patch.object(mgr, "PAIRING_MODE_GRACE_S", 0.3):
+        fake.pairing_mode = True
+        fake.kill()
+        await wait_until(lambda: reauth_started(hass))
+    assert entry.runtime_data.failures >= 2
+    await unload(hass, entry)
+
+
+async def test_setup_in_pairing_mode_retries(hass: HomeAssistant, fake):
+    fake.pairing_mode = True
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not reauth_started(hass)
+    assert entry.entry_id in hass.data[mgr.DATA_PAIRING_SINCE]
+    await unload(hass, entry)
+
+
+async def test_setup_in_pairing_mode_past_the_grace_starts_reauth(hass: HomeAssistant, fake):
+    fake.pairing_mode = True
+    hass.data[mgr.DATA_PAIRING_SINCE] = {}
+    entry = MockConfigEntry(domain=DOMAIN, title="VTECH_5754_test", unique_id=UID, data=entry_data(), version=2)
+    entry.add_to_hass(hass)
+    hass.data[mgr.DATA_PAIRING_SINCE][entry.entry_id] = time.monotonic() - mgr.PAIRING_MODE_GRACE_S - 1
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert reauth_started(hass)
+
+
+async def test_a_refused_plain_password_still_starts_reauth(hass: HomeAssistant, fake):
+    """A plain camera that refuses the stored password and the factory default has a new password."""
+    fake.plain_camera = True
+    entry = await setup_entry(hass, data={**entry_data(), CONF_PLAIN: True, CONF_AUTHKEY: ""})
+    fake.connect_error = LinkError("av_auth_failed", "login_rejected:3", -20009)
+    fake.kill()
+    await wait_until(lambda: reauth_started(hass))
+    assert factory_logins(fake)                                     # pairing mode was ruled out first
+    await unload(hass, entry)
+
+
+async def test_flow_in_pairing_mode_says_so(hass: HomeAssistant, fake):
+    fake.pairing_mode = True
+    r = await start(hass)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
+    shown = failed(r, "user", "pairing mode", "three minutes")
+    assert "Compatibility report" not in shown
+
+
+async def test_a_second_pairing_mode_gets_the_full_grace(hass: HomeAssistant, fake, quick_pairing_retry):
+    """Pairing mode, then the camera off the network for longer than the grace, then pairing mode again:
+    the second episode is waited out too."""
+    entry = await setup_entry(hass)
+    with patch.object(mgr, "PAIRING_MODE_GRACE_S", 0.5):
+        fake.pairing_mode = True
+        fake.kill()
+        await wait_until(lambda: entry.entry_id in hass.data.get(mgr.DATA_PAIRING_SINCE, {}))
+        fake.fail_connect(-13)
+        await wait_until(lambda: entry.entry_id not in hass.data[mgr.DATA_PAIRING_SINCE])
+        await asyncio.sleep(0.6)
+        fake.heal()
+        before = len(factory_logins(fake))
+        await wait_until(lambda: len(factory_logins(fake)) > before)
+        assert not reauth_started(hass)
+    fake.pairing_mode = False
+    await wait_until(lambda: hass.states.get(TEMP).state == "21")
+    await unload(hass, entry)
+
+
+async def test_no_factory_login_for_a_refused_key(hass: HomeAssistant, fake):
+    """An enhanced camera refusing the key is not pairing mode: no default-password login."""
+    fake.fail_connect(-68)
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.SETUP_ERROR and not factory_logins(fake)
+
+
+async def test_no_factory_login_when_the_stored_password_is_the_default(hass: HomeAssistant, fake):
+    fake.plain_camera = True
+    fake.connect_error = LinkError("av_auth_failed", "login_rejected:3", -20009)
+    data = {**entry_data(), CONF_PLAIN: True, CONF_AUTHKEY: "", CONF_AV_PASSWORD: provision.FACTORY_AV_PASSWORD}
+    entry = await setup_entry(hass, data=data)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert len(fake.connects) == 1
+
+
+async def test_a_failed_factory_login_other_than_a_refusal_is_not_reauth(hass: HomeAssistant, fake):
+    """The default-password login fails for another reason (no free session): retry, don't ask."""
+    fake.pairing_mode = True
+    connect = fake.connect
+
+    def busy(*a, **k):
+        if k.get("plain") and a[2] == provision.FACTORY_AV_PASSWORD:
+            raise LinkError("iotc_rejected", "max_sessions", -48)
+        return connect(*a, **k)
+    fake.connect = busy
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not reauth_started(hass)
+    await unload(hass, entry)
+
+
+async def test_a_panic_in_the_factory_login_is_not_reauth(hass: HomeAssistant, fake):
+    fake.pairing_mode = True
+    connect = fake.connect
+
+    def panics(*a, **k):
+        if k.get("plain") and a[2] == provision.FACTORY_AV_PASSWORD:
+            raise PanicException("boom")
+        return connect(*a, **k)
+    fake.connect = panics
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not reauth_started(hass)
+    await unload(hass, entry)
+
+
+async def test_a_panic_closing_the_factory_login_still_means_pairing_mode(hass: HomeAssistant, fake):
+    fake.pairing_mode = True
+    connect = fake.connect
+
+    def close_panics(*a, **k):
+        link = connect(*a, **k)
+
+        def close():
+            raise PanicException("boom")
+        link.close = close
+        return link
+    fake.connect = close_panics
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.entry_id in hass.data[mgr.DATA_PAIRING_SINCE]
+    await unload(hass, entry)
+
+
+async def test_pairing_mode_is_logged_once_per_episode(hass: HomeAssistant, fake, quick_pairing_retry, caplog):
+    entry = await setup_entry(hass)
+    fake.pairing_mode = True
+    fake.kill()
+    await wait_until(lambda: entry.runtime_data.failures >= 3)
+    assert caplog.text.count("the camera is in pairing mode; waiting") == 1
+    await unload(hass, entry)

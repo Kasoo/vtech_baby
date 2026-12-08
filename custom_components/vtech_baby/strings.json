@@ -91,6 +91,7 @@
       "wrong_camera": "This QR code belongs to a different camera.",
       "invalid_auth": "The camera rejected these credentials. They change after a Wi-Fi change or a security key update: use the current pairing QR, or the current password.",
       "cannot_connect": "Could not reach the camera. Make sure it is powered on and on the same network as Home Assistant.",
+      "pairing_mode": "The camera is in pairing mode, so it refuses its own password for now. Pairing mode ends by itself after about three minutes: try again then. A camera that was reset stays in pairing mode until it is set up again.",
       "module_unavailable": "The integration's protocol module could not be loaded; see the logs.",
       "unknown": "Unexpected error; see the logs.",
       "parent_not_connected": "The parent handset isn't connected to the camera. Switch it on, wait until it shows the picture, then try again.",
