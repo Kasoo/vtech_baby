@@ -21,11 +21,17 @@ reading a QR out of a photo additionally needs `pyzbar` or `opencv-python`).
 
 | Constant | Size | Role | In the reference client |
 |---|---|---|---|
-| QR AES-128 key | 16 bytes | decrypts the pairing QR | `QR_AES_KEY` |
-| QR AES-128 IV  | 16 bytes | decrypts the pairing QR | `QR_AES_IV` |
+| QR AES-128 key, VT | 16 bytes | decrypts a camera pairing QR | `QR_AES_KEY_VT` |
+| QR AES-128 key, LF | 16 bytes | decrypts an LF-variant pairing QR | `QR_AES_KEY_LF` |
+| QR AES-128 IV (VT and LF) | 16 bytes | IV for the VT and LF keys | `QR_AES_IV` |
+| QR AES-128 key, version 3 | 16 bytes | decrypts a version-3 pairing QR | `QR_V3_KEY` |
+| QR AES-128 IV, version 3 | 16 bytes | IV for the version-3 key | `QR_V3_IV` |
 | authKey HKDF salt (master key) | 16 bytes | salts the authKey HKDF | `HKDF_MASTER_KEY` |
 
-They are the same for every camera and do not rotate. The values are in `../client/vtech_provision.py`.
+They are the same for every camera and do not rotate. The pairing-QR key depends on the QR version and
+on one of two device types, VT and LF: a version-3 QR uses the version-3 key and IV; every other version
+uses the VT key or the LF key, both under the same IV. The QR does not say which device type it is, so a
+decoder tries both keys. The values are in `../client/vtech_provision.py`.
 
 ## Pairing-QR format
 
@@ -36,8 +42,8 @@ The QR encodes an ASCII **base64** string. Decoded:
 ```
 
 - `ver` is `0x05` for this format.
-- The ciphertext is **AES-128-CBC, no padding** (length is a multiple of 16), under the QR AES key + IV
-  above. `plaintext_len` is the declared length of the decrypted content.
+- The ciphertext is **AES-128-CBC, no padding** (length is a multiple of 16), under the pairing-QR key + IV
+  chosen as described under the table above. `plaintext_len` is the declared length of the decrypted content.
 
 The decrypted plaintext is a sequence of **TLV** records, each:
 
@@ -55,8 +61,9 @@ QR can carry **several cameras**. The types that appear:
 | `4` | **AV password**, for a **plain**-mode camera (no authKey) |
 | `5` | **AV password**, for an **enhanced**-mode camera (authKey + DTLS) |
 | `7` | MAC address (6 bytes) |
-| `8` | marks the camera as an unsupported model |
-| `1`, `6` | ignored |
+| `8` | model name (a string). The RM5754HD's QR has none; this kit's provisioners and the integration treat a camera that has one as an unsupported model |
+| `6` | device identifier (the 24-byte VTech ID); not part of the credential set |
+| `1` | ignored |
 
 The UID (type 3) and the AV password (type 4 or 5) are the credentials carried by the QR.
 
@@ -79,10 +86,10 @@ connect in the mode the QR suggests, and on refusal try the other mode with the 
 
 The format above (version byte `0x05`) is the one this specification provisions from, and the one the
 RM5754HD emits. Other models in the family emit other formats under the same base64 + AES-128-CBC
-envelope (same app-wide key and IV), differing in the header and the payload shape:
+envelope (with the keys in "App-wide constants"), differing in the header and the payload shape:
 
 - **Version `0x01`** — base64 decodes to a 2-byte header `[0x01][plaintext_len:1]` followed by the
-  AES-128-CBC ciphertext, which uses the **same app-wide key and IV as the version-5 QR**. To decode:
+  AES-128-CBC ciphertext, which uses the **same VT and LF keys as the version-5 QR** (a decoder tries both). To decode:
   base64-decode, read `plaintext_len` from byte 1, AES-128-CBC-decrypt from byte 2 to the end, and keep the
   first `plaintext_len` bytes (the plaintext is NUL-padded up to the AES block boundary). The result is
   **ASCII, comma-separated**, four fields per camera and one or more cameras per code:
@@ -104,6 +111,11 @@ envelope (same app-wide key and IV), differing in the header and the payload sha
   every camera in the QR or only one is **unknown**. The pairing device offers the QR two ways: showing it for a
   phone to scan does **not** change the token, while an explicit "update/regenerate security key" action issues a
   new QR and invalidates the previous token.
+
+- **Version `0x05` from the RM5766V2** (not yet confirmed): it most likely decrypts with the VT key and
+  lists the parent unit's cameras (indexes 0 and 1 for two cameras). Its body is reported as 32 bytes, too
+  short to hold a UID and AV password for each camera, so the QR most likely does not carry the credentials.
+  A structure report of a real RM5766V2 QR would settle both points and show which records it carries.
 
 - **Other version bytes** have not been characterised. The envelope is likely the same; the header and
   payload shape are unknown until one is seen.

@@ -35,6 +35,11 @@ Read the version byte / verdict:
   QR provisions it directly, with no authKey. The integration supports it from version 0.4.0.
   Whether a version-1 camera can be enhanced is unconfirmed; if a key is rejected on one, report it. Go to
   Step 2.
+- **`v5-malformed`** (version `0x05`, but neither known key gives a camera with a UID and AV password) —
+  either the QR uses an unknown key, or it carries no password. Don't guess or brute-force keys. Run
+  `python3 vtech_provision.py --diagnose-v5 --qr "<text>"` (add `--try-key <hex>` only for a candidate key you
+  were given) and capture its whole output for Step 4: it prints which key gives a clean TLV walk, the record
+  types/lengths/value classes, never a value. See `COMPATIBILITY.md` Step 1b.
 - **`unknown-version`** — an uncharacterised format. Capture the report line for Step 4; do not guess at
   its structure beyond what `inspect_qr` reports. Format facts live in
   `docs/vtech-lan-kit/docs/05-provisioning.md` ("Other QR formats"); add a new version there only once

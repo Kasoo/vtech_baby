@@ -10,10 +10,10 @@ credential rotations (re-scan the QR).
 The route (specified in `../docs/05-provisioning.md`):
 
     1. QR string --(base64)--> [ver=5][len:2 big-endian][AES-128-CBC ciphertext]
-    2. plaintext = AES-128-CBC(key=QR_AES_KEY, iv=QR_AES_IV).decrypt(ciphertext)   # NoPadding
+    2. plaintext = AES-128-CBC(key, iv).decrypt(ciphertext)   # NoPadding; key/iv per qr_key_candidates
     3. plaintext[:len] is a TLV: <camera-index:1> <type:1> <len:1> <value> ...
          type 2 = name   type 3 = UID   type 4 = AV password (plain camera)
-         type 5 = AV password (enhanced camera)   type 7 = MAC   type 8 = unsupported model
+         type 5 = AV password (enhanced camera)   type 7 = MAC   type 8 = model name (treated as unsupported)
        Records are grouped by camera index; one QR can carry several cameras.
     4. enhanced camera: authKey = base62_8( HKDF-SHA256(salt=HKDF_MASTER_KEY, ikm=AV_password)[:8] each %62 )
        plain camera: no authKey (connect without one)
@@ -22,8 +22,10 @@ The route (specified in `../docs/05-provisioning.md`):
 A version-1 QR (`[0x01][len:1][AES-CBC]`, CSV `idx,name,uid,token` per camera) provisions a plain
 camera: the token is its AV password and there is no authKey.
 
-The three constants below (QR_AES_KEY, QR_AES_IV, HKDF_MASTER_KEY) are **app-wide
-static** — the same for every camera of this family and non-rotating. Only the per-camera **UID** and
+The pairing-QR keys and HKDF_MASTER_KEY below are **app-wide static** — the same for every camera of
+this family and non-rotating. The pairing-QR key is picked by (QR version, device type): version 3 has
+its own key/IV; every other version uses one of two keys (device type VT or LF) under a shared IV, and
+a standalone decoder just tries each (see qr_key_candidates). Only the per-camera **UID** and
 **AV password** come from the QR; the UID is stable and the AV password rotates (on a
 Wi-Fi change or an "update security key" re-pair). Because the authKey is a
 deterministic HKDF of the AV password, re-scanning the QR recovers a working set
@@ -45,8 +47,17 @@ from dataclasses import dataclass
 # --- app-wide static provisioning constants (see ../docs/05-provisioning.md) -----------
 # The same for every camera of this family, and not rotating. They are embedded here
 # so a user supplies only their own pairing QR.
-QR_AES_KEY      = bytes.fromhex("853bc0248503eea465877351f3ae6fe1")  # pairing-QR AES-128 key
-QR_AES_IV       = bytes.fromhex("384ce8a20d21a518997189cf62413a0f")  # pairing-QR AES-128 IV
+#
+# The pairing-QR AES key is chosen by (QR version, device type). Every version except 3
+# uses one of two keys under a shared IV, picked by device type (VT or LF); version 3 uses
+# its own key and IV. A decoder that does not
+# know the device type tries each applicable key (see qr_key_candidates).
+QR_AES_KEY_VT   = bytes.fromhex("853bc0248503eea465877351f3ae6fe1")  # pairing-QR key, VT device type
+QR_AES_KEY_LF   = bytes.fromhex("7a3bc0248503eea465877351f3ae6fe1")  # pairing-QR key, LF device type
+QR_AES_IV       = bytes.fromhex("384ce8a20d21a518997189cf62413a0f")  # shared IV for VT and LF
+QR_V3_KEY       = bytes.fromhex("71659aeadad337b71d41be70a26e7cfc")  # pairing-QR key, version 3
+QR_V3_IV        = bytes.fromhex("a09880f6746773359d878f358d88172c")  # pairing-QR IV, version 3
+QR_AES_KEY      = QR_AES_KEY_VT                                       # back-compat alias (VT key)
 HKDF_MASTER_KEY = bytes.fromhex("45c9d8785a856d4ee1247d91e094175c")  # authKey HKDF salt
 SOFTAP_KEY_A    = bytes.fromhex("0901ff5366843a621790bcbbccae2cf0")  # SoftAP PSK AES-128 key A
 SOFTAP_KEY_B    = bytes.fromhex("1951ad96dc527a88982feab008335586")  # SoftAP PSK AES-128 key B
@@ -254,26 +265,19 @@ def derive_softap_psk(bssid: str,
 
 
 # --- pairing-QR decode -----------------------------------------------------------------
-def decode_pairing_qr_all(qr: str,
-                          key: bytes = QR_AES_KEY,
-                          iv: bytes = QR_AES_IV) -> list[dict]:
-    """Decode a version-5 'Camera Pairing QR Code' string into one record per camera.
+def qr_key_candidates(version: int) -> list[tuple[bytes, bytes, str]]:
+    """The (key, IV, label) pairs to try for a pairing QR of the given version.
 
-    Returns [{index, uid, av_password, plain, name, mac, fields:{type:bytes}}], in QR order.
-    `plain` is True when the password is under TLV type 4 (plain camera, no authKey) and False
-    for type 5 (enhanced camera). Cameras flagged unsupported (type 8), or missing a UID or a
-    password, are skipped. `qr` is the raw text the QR encodes (whitespace tolerated).
+    The device type (VT or LF) that selects between the two non-v3 keys is
+    not encoded in the QR, so a standalone decoder tries both.
     """
-    raw = base64.b64decode("".join(qr.split()) + "===")
-    if not raw or raw[0] != 5:
-        raise ValueError(f"unexpected QR version byte {raw[:1]!r} (expected 0x05)")
-    if len(raw) < 3:
-        raise ValueError("QR too short for the version-5 header")
-    plain_len = int.from_bytes(raw[1:3], "big")
-    ct = raw[3:]
-    if len(ct) % 16:
-        raise ValueError(f"ciphertext not block-aligned ({len(ct)} bytes)")
-    pt = _aes_cbc_decrypt(key, iv, ct)[:plain_len]
+    if version == 3:
+        return [(QR_V3_KEY, QR_V3_IV, "v3")]
+    return [(QR_AES_KEY_VT, QR_AES_IV, "VT"), (QR_AES_KEY_LF, QR_AES_IV, "LF")]
+
+
+def _decode_v5_cameras(pt: bytes) -> list[dict]:
+    """Walk a decrypted v5 TLV plaintext into camera records (see decode_pairing_qr_all)."""
     groups: dict[int, dict[int, bytes]] = {}
     i = 0
     while i + 3 <= len(pt):
@@ -306,9 +310,41 @@ def decode_pairing_qr_all(qr: str,
     return cameras
 
 
+def decode_pairing_qr_all(qr: str,
+                          key: bytes | None = None,
+                          iv: bytes | None = None) -> list[dict]:
+    """Decode a version-5 'Camera Pairing QR Code' string into one record per camera.
+
+    Returns [{index, uid, av_password, plain, name, mac, fields:{type:bytes}}], in QR order.
+    `plain` is True when the password is under TLV type 4 (plain camera, no authKey) and False
+    for type 5 (enhanced camera). Cameras flagged unsupported (type 8), or missing a UID or a
+    password, are skipped. `qr` is the raw text the QR encodes (whitespace tolerated).
+
+    With no explicit key/IV, each applicable key is tried (see qr_key_candidates) and the first
+    that yields a usable camera wins; pass key and iv to force one.
+    """
+    raw = base64.b64decode("".join(qr.split()) + "===")
+    if not raw or raw[0] != 5:
+        raise ValueError(f"unexpected QR version byte {raw[:1]!r} (expected 0x05)")
+    if len(raw) < 3:
+        raise ValueError("QR too short for the version-5 header")
+    plain_len = int.from_bytes(raw[1:3], "big")
+    ct = raw[3:]
+    if len(ct) % 16:
+        raise ValueError(f"ciphertext not block-aligned ({len(ct)} bytes)")
+    candidates = [(key, iv, "given")] if key is not None else qr_key_candidates(5)
+    errors = []
+    for k, v, label in candidates:
+        try:
+            return _decode_v5_cameras(_aes_cbc_decrypt(k, v, ct)[:plain_len])
+        except ValueError as err:
+            errors.append(f"{label}: {err}")
+    raise ValueError("no key decoded this version-5 QR (" + "; ".join(errors) + ")")
+
+
 def decode_pairing_qr(qr: str,
-                      key: bytes = QR_AES_KEY,
-                      iv: bytes = QR_AES_IV) -> dict:
+                      key: bytes | None = None,
+                      iv: bytes | None = None) -> dict:
     """Decode a version-5 pairing QR and return its first camera (see decode_pairing_qr_all)."""
     return decode_pairing_qr_all(qr, key, iv)[0]
 
@@ -318,16 +354,24 @@ def decode_pairing_qr(qr: str,
 # inspect_qr() classifies any pairing QR by its version byte so a user can see whether their
 # model can be provisioned from the QR, and gather the facts worth reporting for a format that
 # is not yet known. See ../docs/05-provisioning.md, "Other QR formats".
-def decode_v1_qr(qr: str, key: bytes = QR_AES_KEY, iv: bytes = QR_AES_IV) -> list[dict]:
+def _parse_v1_records(pt: bytes) -> list[dict]:
+    parts = pt.rstrip(b"\x00").decode("latin1").split(",")
+    if not parts or len(parts) % 4:
+        raise ValueError(f"v1 payload is not a whole number of 4-field records ({len(parts)} fields)")
+    return [{"idx": parts[i], "name": parts[i + 1], "uid": parts[i + 2], "token": parts[i + 3]}
+            for i in range(0, len(parts), 4)]
+
+
+def decode_v1_qr(qr: str, key: bytes | None = None, iv: bytes | None = None) -> list[dict]:
     """Decode a version-1 pairing QR into its per-camera records.
 
-    A v1 QR is `[0x01][plaintext_len:1][AES-128-CBC ciphertext]` under the same app-wide key/IV as
-    the v5 QR. The plaintext is ASCII, comma-separated, four fields per camera, one or more cameras
-    per code:  idx,name,uid,token[,idx,name,uid,token ...].
+    A v1 QR is `[0x01][plaintext_len:1][AES-128-CBC ciphertext]` under the same key family as the
+    v5 QR (VT/LF selection; see qr_key_candidates). The plaintext is ASCII, comma-separated, four
+    fields per camera, one or more cameras per code:  idx,name,uid,token[,idx,name,uid,token ...].
 
     The 8-character `token` is the AV password of a plain-mode camera. Whether a version-1 camera
     can instead be in enhanced mode is unconfirmed. Match cameras by `uid`, not `idx`.
-    Returns [{idx, name, uid, token}].
+    With no explicit key/IV, each applicable key is tried. Returns [{idx, name, uid, token}].
     """
     raw = base64.b64decode("".join(qr.split()) + "===")
     if not raw or raw[0] != 1:
@@ -337,12 +381,14 @@ def decode_v1_qr(qr: str, key: bytes = QR_AES_KEY, iv: bytes = QR_AES_IV) -> lis
     ct = raw[2:]
     if len(ct) % 16:
         raise ValueError(f"ciphertext not block-aligned ({len(ct)} bytes)")
-    pt = _aes_cbc_decrypt(key, iv, ct)[:raw[1]].rstrip(b"\x00")
-    parts = pt.decode("latin1").split(",")
-    if not parts or len(parts) % 4:
-        raise ValueError(f"v1 payload is not a whole number of 4-field records ({len(parts)} fields)")
-    return [{"idx": parts[i], "name": parts[i + 1], "uid": parts[i + 2], "token": parts[i + 3]}
-            for i in range(0, len(parts), 4)]
+    candidates = [(key, iv, "given")] if key is not None else qr_key_candidates(1)
+    errors = []
+    for k, v, label in candidates:
+        try:
+            return _parse_v1_records(_aes_cbc_decrypt(k, v, ct)[:raw[1]])
+        except (ValueError, UnicodeDecodeError) as err:
+            errors.append(f"{label}: {err}")
+    raise ValueError("no key decoded this version-1 QR (" + "; ".join(errors) + ")")
 
 
 def inspect_qr(qr: str) -> dict:
@@ -405,6 +451,132 @@ def format_inspection(info: dict) -> str:
         mode = f"  mode={c['mode']}" if c.get("mode") else ""
         lines.append(f"  camera: UID={c['uid']}  name={c['name']}{mode}")
     lines.append("provisionable offline from this QR: " + ("yes" if info["provisionable"] else "no"))
+    return "\n".join(lines)
+
+
+# --- Structure of a version-5 QR that does not decrypt ---------------------------------------------
+# Record type names for the diagnostic's report; the types and lengths are not secret.
+_V5_TLV_NAMES = {
+    2: "device-name", 3: "uid", 4: "password(plain)", 5: "password(enhanced)",
+    6: "vtech-id", 7: "mac", 8: "model",
+}
+
+
+def _value_class(v: bytes) -> str:
+    """Name a value's shape in one word, without revealing the value."""
+    if not v:
+        return "empty"
+    if all(0x20 <= b <= 0x7e for b in v):
+        if all(b in b"0123456789abcdefABCDEF" for b in v):
+            return "hex-ascii"
+        return "ascii"
+    return "binary"
+
+
+def diagnose_v5_variant(qr: str,
+                        candidates: list[tuple[bytes, bytes, str]] | None = None) -> dict:
+    """Report the structure of a version-5 pairing QR without any of its values.
+
+    For a QR whose body does not decrypt with the documented key (seen on the RM5766V2). Reports:
+      - the envelope: text and raw lengths, version byte, declared and ciphertext lengths, AES block
+        alignment;
+      - per candidate (key, IV, label): whether the body decrypts to a clean TLV walk (records of
+        known types that end exactly at the declared length), and if so each record's camera index,
+        type, length and value class (ascii, hex-ascii, binary or empty).
+
+    The result never holds a value, so it is safe to paste into a public issue. `candidates`
+    defaults to every known pairing-QR key (VT, LF and v3).
+    """
+    if candidates is None:
+        candidates = [(QR_AES_KEY_VT, QR_AES_IV, "VT"),
+                      (QR_AES_KEY_LF, QR_AES_IV, "LF"),
+                      (QR_V3_KEY, QR_V3_IV, "v3")]
+    out: dict = {"ok": False, "envelope": {}, "attempts": [], "note": ""}
+    text = "".join(qr.split())
+    try:
+        raw = base64.b64decode(text + "===")
+    except (ValueError, TypeError) as err:
+        out["note"] = f"not base64: {err}"
+        return out
+    env = out["envelope"]
+    env["qr_text_len"] = len(text)
+    env["raw_len"] = len(raw)
+    env["version_byte"] = raw[0] if raw else None
+    if len(raw) < 3 or raw[0] != 5:
+        out["note"] = ("not a version-5 header (or too short); nothing further to diagnose here. "
+                       "Report the envelope block above.")
+        return out
+    declared = int.from_bytes(raw[1:3], "big")
+    ct = raw[3:]
+    env["declared_plaintext_len"] = declared
+    env["ciphertext_len"] = len(ct)
+    env["block_aligned"] = (len(ct) % 16 == 0)
+    env["blocks"] = len(ct) // 16 if ct else 0
+    for key, iv, label in candidates:
+        att: dict = {"key_label": label, "key_len": len(key), "iv_len": len(iv)}
+        if not env["block_aligned"] or not ct:
+            att["result"] = "skipped: ciphertext not AES-block-aligned"
+            out["attempts"].append(att)
+            continue
+        try:
+            pt = _aes_cbc_decrypt(key, iv, ct)[:declared]
+        except Exception as err:  # noqa: BLE001 - report, never raise, in a diagnostic
+            att["result"] = f"decrypt error: {err}"
+            out["attempts"].append(att)
+            continue
+        records, i, clean = [], 0, True
+        while i + 3 <= len(pt):
+            idx, t, ln = pt[i], pt[i + 1], pt[i + 2]
+            if i + 3 + ln > len(pt):
+                clean = False
+                break
+            records.append((idx, t, _V5_TLV_NAMES.get(t, "?"), ln,
+                            _value_class(pt[i + 3:i + 3 + ln])))
+            i += 3 + ln
+        trailing = len(pt) - i
+        # The plaintext is cut to the declared length, so a right key leaves nothing over; a wrong
+        # one could still chain by chance, so every type must also be a known one.
+        att["clean_tlv_walk"] = (clean and trailing == 0 and bool(records)
+                                 and all(r[1] in _V5_TLV_NAMES for r in records))
+        att["records"] = [{"deviceIndex": r[0], "type": r[1], "type_name": r[2],
+                           "length": r[3], "value_class": r[4]} for r in records]
+        att["device_indexes"] = sorted({r[0] for r in records})
+        att["trailing_bytes"] = trailing
+        att["result"] = ("clean TLV walk" if att["clean_tlv_walk"]
+                         else "garbage (wrong key, or non-TLV body)")
+        if att["clean_tlv_walk"]:
+            out["ok"] = True
+        out["attempts"].append(att)
+    if not out["ok"]:
+        out["note"] = ("No key gave a clean TLV walk: the QR uses another key or another body "
+                       "layout. Report this whole block.")
+    return out
+
+
+def format_v5_diagnosis(info: dict) -> str:
+    """Format diagnose_v5_variant()'s result for the terminal; it holds no values."""
+    e = info.get("envelope", {})
+    lines = ["version-5 QR structure (no values shown; safe to share)"]
+    if e:
+        lines += [
+            f"  qr_text_len={e.get('qr_text_len')}  raw_len={e.get('raw_len')}  "
+            f"version_byte={e.get('version_byte')}",
+        ]
+        if "declared_plaintext_len" in e:
+            lines.append(
+                f"  declared_plaintext_len={e['declared_plaintext_len']}  "
+                f"ciphertext_len={e['ciphertext_len']}  block_aligned={e['block_aligned']}  "
+                f"blocks={e['blocks']}")
+    for a in info.get("attempts", []):
+        lines.append(f"  key[{a['key_label']}]: {a['result']}")
+        for r in a.get("records", []):
+            lines.append(f"      dev={r['deviceIndex']} type={r['type']}({r['type_name']}) "
+                         f"len={r['length']} value={r['value_class']}")
+        if a.get("records"):
+            lines.append(f"      device_indexes={a['device_indexes']} "
+                         f"trailing_bytes={a['trailing_bytes']}")
+    if info.get("note"):
+        lines.append(f"  note: {info['note']}")
     return "\n".join(lines)
 
 
@@ -597,6 +769,13 @@ if __name__ == "__main__":
                     help="derive the camera's SoftAP WPA2-PSK from a scanned BSSID")
     ap.add_argument("--inspect", action="store_true",
                     help="classify the QR's format (works for non-v5 QRs) instead of provisioning")
+    ap.add_argument("--diagnose-v5", action="store_true",
+                    help="report the structure of a version-5 QR that won't decrypt, "
+                         "without any value (safe to share)")
+    ap.add_argument("--try-key", metavar="HEX",
+                    help="with --diagnose-v5: also try this 16-byte AES key (hex)")
+    ap.add_argument("--try-iv", metavar="HEX",
+                    help="with --try-key: the IV (hex); defaults to the documented IV")
     ap.add_argument("--selftest", action="store_true", help="run built-in known-vector self-test")
     ap.add_argument("--env", action="store_true", help="print as VTECH_* exports")
     a = ap.parse_args()
@@ -608,6 +787,18 @@ if __name__ == "__main__":
         if not text:
             ap.error("--inspect needs --qr TEXT or --image FILE")
         print(format_inspection(inspect_qr(text)))
+        sys.exit(0)
+    if a.diagnose_v5:
+        text = a.qr or (read_qr_image(a.image) if a.image else None)
+        if not text:
+            ap.error("--diagnose-v5 needs --qr TEXT or --image FILE")
+        cands = [(QR_AES_KEY_VT, QR_AES_IV, "VT"),
+                 (QR_AES_KEY_LF, QR_AES_IV, "LF"),
+                 (QR_V3_KEY, QR_V3_IV, "v3")]
+        if a.try_key:
+            iv = bytes.fromhex(a.try_iv) if a.try_iv else QR_AES_IV
+            cands.append((bytes.fromhex(a.try_key), iv, "--try-key"))
+        print(format_v5_diagnosis(diagnose_v5_variant(text, cands)))
         sys.exit(0)
     if a.avpwd:
         print(derive_authkey(a.avpwd))
