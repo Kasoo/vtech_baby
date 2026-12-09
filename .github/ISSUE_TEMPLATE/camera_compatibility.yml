@@ -18,21 +18,12 @@ body:
     id: report
     attributes:
       label: Compatibility report
-      description: The block the pairing dialog shows under the error (also in Home Assistant's log).
+      description: >
+        The block the pairing dialog shows under the error (also in Home Assistant's log), or the QR report
+        `vtech_provision.py --inspect` prints.
       render: text
     validations:
       required: true
-  - type: textarea
-    id: diagnose_v5
-    attributes:
-      label: v5-variant QR diagnosis (only if --inspect said "v5-malformed")
-      description: >
-        For a version-5 QR that gave no camera credentials, paste the whole output of `vtech_provision.py --diagnose-v5` (COMPATIBILITY.md Step 1b). It
-        shows which key gives a clean TLV walk, plus record types, lengths and value classes, never a value,
-        so it is safe to share.
-      render: text
-    validations:
-      required: false
   - type: textarea
     id: notes
     attributes:

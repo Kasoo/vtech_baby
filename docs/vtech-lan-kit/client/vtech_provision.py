@@ -349,11 +349,6 @@ def decode_pairing_qr(qr: str,
     return decode_pairing_qr_all(qr, key, iv)[0]
 
 
-# --- QR format inspection (for models whose QR is not the documented v5 format) --------
-# Version 5 (decode_pairing_qr_all above) and version 1 (decode_v1_qr below) are provisionable.
-# inspect_qr() classifies any pairing QR by its version byte so a user can see whether their
-# model can be provisioned from the QR, and gather the facts worth reporting for a format that
-# is not yet known. See ../docs/05-provisioning.md, "Other QR formats".
 def _parse_v1_records(pt: bytes) -> list[dict]:
     parts = pt.rstrip(b"\x00").decode("latin1").split(",")
     if not parts or len(parts) % 4:
@@ -391,59 +386,286 @@ def decode_v1_qr(qr: str, key: bytes | None = None, iv: bytes | None = None) -> 
     raise ValueError("no key decoded this version-1 QR (" + "; ".join(errors) + ")")
 
 
+# The QR report: the QR described by shape only (version byte, lengths, record types, character
+# classes, masked fields), never a value from it. A masked field keeps its layout and punctuation
+# with each letter as A or a and each digit as 9, so `VTECH_5754_ab12` reads `AAAAA_9999_aa99`.
+# It prints the same lines as the integration's compatibility report, plus a `key:` line.
+def _chars(value: bytes) -> str:
+    """The character class of a field: alnum, ascii (printable, with symbols), or binary."""
+    if value and all(48 <= b <= 57 or 65 <= b <= 90 or 97 <= b <= 122 for b in value):
+        return "alnum"
+    if all(0x20 <= b <= 0x7E for b in value):
+        return "ascii"
+    return "binary"
+
+
+def _field(value: bytes) -> str:
+    return f"{len(value)} {_chars(value)}"
+
+
+def _mask(value: bytes) -> str:
+    """The field's shape: upper-case letters as A, lower-case as a, digits as 9, other printable
+    characters kept; a field with any non-printable byte as its length only."""
+    if not all(0x20 <= b <= 0x7E for b in value):
+        return f"<{len(value)} bytes binary>"
+    return "".join("A" if 65 <= b <= 90 else "a" if 97 <= b <= 122 else "9" if 48 <= b <= 57 else chr(b)
+                   for b in value)
+
+
+def _text_kind(text: str) -> str:
+    """What a text that isn't base64 most likely is."""
+    t = text.strip()
+    low = t.lower()
+    if low.startswith("wifi:"):
+        return "a Wi-Fi QR (WIFI:...)"
+    if low.startswith(("http://", "https://")):
+        return "a URL"
+    if t.startswith(("{", "[")):
+        return "JSON"
+    return "text"
+
+
+def _tlv(pt: bytes) -> dict[int, list[tuple[int, int]]] | None:
+    """The plaintext as `<camera index><type><len><value>` records, if it parses as such: camera index
+    -> [(type, length)]. None if it doesn't look like TLV."""
+    out: dict[int, list[tuple[int, int]]] = {}
+    i = 0
+    while i + 3 <= len(pt):
+        idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
+        if typ == 0:
+            break                                     # the zero padding
+        if idx > 16 or typ > 32 or i + 3 + ln > len(pt):
+            return None
+        out.setdefault(idx, []).append((typ, ln))
+        i += 3 + ln
+    if not out or any(pt[i:]):
+        return None
+    return out
+
+
+def _is_text(pt: bytes) -> bool:
+    body = pt.rstrip(b"\x00")
+    return bool(body) and all(0x20 <= b <= 0x7E for b in body)
+
+
+def _report_decrypt(ct: bytes, version: int) -> tuple[bytes | None, str]:
+    """The plaintext under the first known key that gives TLV records or text, and that key's label.
+    With no such key, the first key's plaintext and "none"."""
+    if not ct or len(ct) % 16:
+        return None, "none"
+    first = None
+    for key, iv, label in qr_key_candidates(version):
+        pt = _aes_cbc_decrypt(key, iv, ct)
+        if _tlv(pt) or _is_text(pt):
+            return pt, label
+        first = first or pt
+    return first, "none"
+
+
+def _key_line(label: str) -> str:
+    return (f"key: {label}" if label != "none"
+            else "key: none of the known keys gives TLV records or text")
+
+
+def _shape(pt: bytes) -> str:
+    """How a decrypted plaintext looks."""
+    body = pt.rstrip(b"\x00")
+    if _tlv(pt):
+        return "TLV records"
+    if _is_text(pt):
+        return f"ASCII, {body.count(b',') + 1} comma-separated fields" if b"," in body else "ASCII"
+    return "binary (not TLV or ASCII: a different key, or not this envelope)"
+
+
+def _v5_lines(raw: bytes) -> list[str]:
+    if len(raw) < 3:
+        return ["header: too short for a version-5 header (3 bytes)"]
+    declared, ct = int.from_bytes(raw[1:3], "big"), raw[3:]
+    lines = [f"header: length field {declared}; ciphertext {len(ct)} bytes; "
+             f"block aligned {'yes' if len(ct) % 16 == 0 else 'no'}"]
+    if len(ct) < declared:
+        lines.append("note: ciphertext shorter than the length field: the text looks cut short")
+    pt, label = _report_decrypt(ct, 5)
+    if pt is None:
+        return lines
+    lines.append(_key_line(label))
+    lines.append(f"plaintext: {_shape(pt)}")
+    records: dict[int, dict[int, bytes]] = {}
+    i = 0
+    while i + 3 <= len(pt):
+        idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
+        if typ == 0 or i + 3 + ln > len(pt):
+            break
+        records.setdefault(idx, {})[typ] = pt[i + 3:i + 3 + ln]
+        i += 3 + ln
+    lines.append(f"cameras in QR: {len(records)}")
+    known = {TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_UNSUPPORTED}
+    for n, (idx, f) in enumerate(records.items(), 1):
+        types = " ".join(f"{t}:{len(v)}" for t, v in sorted(f.items()))
+        lines.append(f"camera {n}: index {idx}; types (type:length) {types}")
+        parts = [f"uid {_field(f[TLV_UID])}" if TLV_UID in f else "uid missing"]
+        if TLV_AVPWD_PLAIN in f and TLV_AVPWD in f:
+            parts.append("password: both type 4 (plain) and type 5 (enhanced); enhanced used")
+        elif TLV_AVPWD in f:
+            parts.append(f"password type 5 (enhanced) {_field(f[TLV_AVPWD])}")
+        elif TLV_AVPWD_PLAIN in f:
+            parts.append(f"password type 4 (plain) {_field(f[TLV_AVPWD_PLAIN])}")
+        else:
+            parts.append("password missing")
+        if TLV_NAME in f:
+            parts.append(f"name has VTECH_ {'yes' if b'VTECH_' in f[TLV_NAME] else 'no'}")
+        if TLV_UNSUPPORTED in f:
+            parts.append(f"flagged unsupported model (type 8, {_field(f[TLV_UNSUPPORTED])})")
+        unknown = sorted(set(f) - known)
+        if unknown:
+            parts.append(f"unknown types {' '.join(str(t) for t in unknown)}")
+        lines.append(f"camera {n}: " + "; ".join(parts))
+        lines.append(f"camera {n}: masked " + " ".join(f"{t}={_mask(v)}" for t, v in sorted(f.items())))
+    return lines
+
+
+def _v1_lines(raw: bytes) -> list[str]:
+    if len(raw) < 2:
+        return ["header: too short for a version-1 header (2 bytes)"]
+    declared, ct = raw[1], raw[2:]
+    lines = [f"header: length field {declared}; ciphertext {len(ct)} bytes; "
+             f"block aligned {'yes' if len(ct) % 16 == 0 else 'no'}"]
+    if len(ct) < declared:
+        lines.append("note: ciphertext shorter than the length field: the text looks cut short")
+    pt, label = _report_decrypt(ct, 1)
+    if pt is None:
+        return lines
+    lines.append(_key_line(label))
+    lines.append(f"plaintext: {_shape(pt)}")
+    if not _is_text(pt):
+        return lines
+    body = pt.rstrip(b"\x00")
+    parts = body.split(b",")
+    lines.append(f"masked: {_mask(body)}")
+    lines.append(f"fields: {len(parts)} ({'a multiple of 4' if len(parts) % 4 == 0 else 'not a multiple of 4'})")
+    for n, i in enumerate(range(0, len(parts) - len(parts) % 4, 4), 1):
+        idx, name, uid, token = parts[i:i + 4]
+        lines.append(f"camera {n}: idx {_field(idx)}; name has VTECH_ {'yes' if b'VTECH_' in name else 'no'}; "
+                     f"uid {_field(uid)}; token {_field(token)}")
+    return lines
+
+
+def _unknown_lines(raw: bytes) -> list[str]:
+    """An unknown version byte: try the known envelope with each header size."""
+    lines = []
+    for header in (1, 2, 3):
+        ct = raw[header:]
+        if not ct or len(ct) % 16:
+            lines.append(f"try header {header} bytes: ciphertext {len(ct)} bytes, not block aligned")
+            continue
+        pt, label = _report_decrypt(ct, raw[0])
+        lines.append(f"try header {header} bytes: plaintext {_shape(pt)}; key {label}")
+        if _tlv(pt):
+            values: dict[int, list[str]] = {}
+            i = 0
+            while i + 3 <= len(pt) and pt[i + 1]:
+                idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
+                values.setdefault(idx, []).append(f"{typ}={_mask(pt[i + 3:i + 3 + ln])}")
+                i += 3 + ln
+            lines.append(f"try header {header} bytes: records (camera index: type=masked) " + "; ".join(
+                f"{idx}: " + " ".join(v) for idx, v in values.items()))
+        elif _is_text(pt):
+            lines.append(f"try header {header} bytes: masked {_mask(pt.rstrip(bytes(1)))}")
+    return lines
+
+
+def qr_report_lines(text: str) -> list[str]:
+    """The QR described by shape only, safe to paste into an issue. Never raises."""
+    compact = "".join(text.split())
+    lines = [f"input: {len(text)} characters ({len(compact)} without whitespace)"]
+    if not compact:
+        return lines + ["input: empty"]
+    if not all(c.isalnum() and c.isascii() or c in "+/=" for c in compact):
+        return lines + [f"base64: no; the text looks like {_text_kind(text)}"]
+    try:
+        raw = base64.b64decode(compact + "===")
+    except ValueError:
+        return lines + ["base64: no (does not decode)"]
+    lines.append(f"base64: yes; {len(raw)} bytes")
+    if not raw:
+        return lines
+    try:
+        if raw[0] == 5:
+            return lines + ["version: 0x05 (known: TLV records)"] + _v5_lines(raw)
+        if raw[0] == 1:
+            return lines + ["version: 0x01 (known: comma-separated)"] + _v1_lines(raw)
+        return lines + [f"version: 0x{raw[0]:02x} (unknown)"] + _unknown_lines(raw)
+    except Exception as err:                         # the report must never fail
+        return lines + [f"report: crashed ({type(err).__name__})"]
+
+
+# --- QR format inspection ----------------------------------------------------------------------------
+# inspect_qr() classifies any pairing QR by its version byte, so a user can see whether their model can
+# be provisioned from the QR, and adds the QR report for anything it can't decode.
+# See ../docs/05-provisioning.md, "Other QR formats".
+def _v5_verdict(raw: bytes) -> tuple[str, str]:
+    """Why a version-5 QR gave no usable camera: (verdict, detail)."""
+    pt, label = _report_decrypt(raw[3:], 5) if len(raw) >= 3 else (None, "none")
+    records = _tlv(pt) if pt is not None else None
+    if records:
+        return ("v5-no-credentials",
+                f"decrypts with the {label} key and lists {len(records)} camera(s), but none has both a UID "
+                "and an AV password, so the credentials are not in this QR")
+    return "v5-malformed", "version-5 header, but no known key decrypts the body to TLV records"
+
+
 def inspect_qr(qr: str) -> dict:
     """Classify a pairing-QR string without assuming the documented v5 format.
 
-    Returns {version, provisionable, verdict, detail, cameras:[{uid,name}]}. `version` is the
-    leading byte (or None if the text is not base64); `provisionable` is whether the full
-    credential set can be derived from this QR offline.
+    Returns {version, provisionable, verdict, detail, cameras:[{uid,name,mode}], report:[lines]}.
+    `version` is the leading byte (or None if the text is not base64); `provisionable` is whether the
+    full credential set can be derived from this QR offline; `report` is qr_report_lines().
     """
+    report = qr_report_lines(qr)
     try:
         raw = base64.b64decode("".join(qr.split()) + "===")
     except (ValueError, TypeError) as err:  # binascii.Error is a ValueError
         return {"version": None, "provisionable": False, "verdict": "not-base64",
-                "detail": f"the text is not valid base64: {err}", "cameras": []}
+                "detail": f"the text is not valid base64: {err}", "cameras": [], "report": report}
     if not raw:
         return {"version": None, "provisionable": False, "verdict": "empty",
-                "detail": "the text decoded to no bytes", "cameras": []}
+                "detail": "the text decoded to no bytes", "cameras": [], "report": report}
     ver = raw[0]
     if ver == 5:
         try:
             cams = decode_pairing_qr_all(qr)
-        except ValueError as err:
-            return {"version": 5, "provisionable": False, "verdict": "v5-malformed",
-                    "detail": f"version-5 header, but the body did not decode: {err}", "cameras": []}
+        except ValueError:
+            verdict, detail = _v5_verdict(raw)
+            return {"version": 5, "provisionable": False, "verdict": verdict, "detail": detail,
+                    "cameras": [], "report": report}
         return {"version": 5, "provisionable": True, "verdict": "v5-ok",
                 "detail": "documented format: the QR carries each camera's UID and AV password, so "
                           "the full credential set can be provisioned offline from it. A camera "
                           "with a type-4 password is plain (no authKey); type 5 is enhanced.",
                 "cameras": [{"uid": c["uid"], "name": c["name"],
-                             "mode": "plain" if c["plain"] else "enhanced"} for c in cams]}
+                             "mode": "plain" if c["plain"] else "enhanced"} for c in cams],
+                "report": report}
     if ver == 1:
         try:
             cams = decode_v1_qr(qr)
         except ValueError as err:
             return {"version": 1, "provisionable": False, "verdict": "v1-malformed",
-                    "detail": f"version-1 header, but the body did not decode: {err}", "cameras": []}
+                    "detail": f"version-1 header, but the body did not decode: {err}", "cameras": [],
+                    "report": report}
         return {"version": 1, "provisionable": True, "verdict": "v1-plain",
                 "detail": "this format carries each camera's UID and an 8-character token, the AV "
                           "password of a plain-mode camera. Provision it with no authKey. Whether a "
                           "version-1 camera can be in enhanced mode is unconfirmed.",
-                "cameras": [{"uid": c["uid"], "name": c["name"], "mode": "plain"} for c in cams]}
-    body = raw[1:]
-    printable = sum(1 for b in body if 0x20 <= b <= 0x7e)
-    shape = ("mostly ASCII text" if body and printable / len(body) > 0.9
-             else "block-aligned (looks like AES ciphertext)" if body and len(body) % 16 == 0
-             else "not block-aligned and not ASCII")
+                "cameras": [{"uid": c["uid"], "name": c["name"], "mode": "plain"} for c in cams],
+                "report": report}
     return {"version": ver, "provisionable": False, "verdict": "unknown-version",
-            "detail": f"version byte 0x{ver:02x} is not a pairing-QR format this tool knows. "
-                      f"Total {len(raw)} bytes; body {len(body)} bytes, {shape}. See COMPATIBILITY.md "
-                      "for what to report — report this line, never the QR text itself.",
-            "cameras": []}
+            "detail": f"version byte 0x{ver:02x} is not a pairing-QR format this tool knows",
+            "cameras": [], "report": report}
 
 
 def format_inspection(info: dict) -> str:
-    """One-screen human summary of inspect_qr()'s result."""
+    """One-screen summary of inspect_qr()'s result. A QR that can't be provisioned gets its report,
+    which holds no values; a provisionable one lists its cameras' UIDs."""
     head = (f"QR format: version {info['version']}" if info["version"] is not None
             else "QR format: unrecognised")
     lines = [f"{head}  ({info['verdict']})", info["detail"]]
@@ -451,132 +673,9 @@ def format_inspection(info: dict) -> str:
         mode = f"  mode={c['mode']}" if c.get("mode") else ""
         lines.append(f"  camera: UID={c['uid']}  name={c['name']}{mode}")
     lines.append("provisionable offline from this QR: " + ("yes" if info["provisionable"] else "no"))
-    return "\n".join(lines)
-
-
-# --- Structure of a version-5 QR that does not decrypt ---------------------------------------------
-# Record type names for the diagnostic's report; the types and lengths are not secret.
-_V5_TLV_NAMES = {
-    2: "device-name", 3: "uid", 4: "password(plain)", 5: "password(enhanced)",
-    6: "vtech-id", 7: "mac", 8: "model",
-}
-
-
-def _value_class(v: bytes) -> str:
-    """Name a value's shape in one word, without revealing the value."""
-    if not v:
-        return "empty"
-    if all(0x20 <= b <= 0x7e for b in v):
-        if all(b in b"0123456789abcdefABCDEF" for b in v):
-            return "hex-ascii"
-        return "ascii"
-    return "binary"
-
-
-def diagnose_v5_variant(qr: str,
-                        candidates: list[tuple[bytes, bytes, str]] | None = None) -> dict:
-    """Report the structure of a version-5 pairing QR without any of its values.
-
-    For a QR whose body does not decrypt with the documented key (seen on the RM5766V2). Reports:
-      - the envelope: text and raw lengths, version byte, declared and ciphertext lengths, AES block
-        alignment;
-      - per candidate (key, IV, label): whether the body decrypts to a clean TLV walk (records of
-        known types that end exactly at the declared length), and if so each record's camera index,
-        type, length and value class (ascii, hex-ascii, binary or empty).
-
-    The result never holds a value, so it is safe to paste into a public issue. `candidates`
-    defaults to every known pairing-QR key (VT, LF and v3).
-    """
-    if candidates is None:
-        candidates = [(QR_AES_KEY_VT, QR_AES_IV, "VT"),
-                      (QR_AES_KEY_LF, QR_AES_IV, "LF"),
-                      (QR_V3_KEY, QR_V3_IV, "v3")]
-    out: dict = {"ok": False, "envelope": {}, "attempts": [], "note": ""}
-    text = "".join(qr.split())
-    try:
-        raw = base64.b64decode(text + "===")
-    except (ValueError, TypeError) as err:
-        out["note"] = f"not base64: {err}"
-        return out
-    env = out["envelope"]
-    env["qr_text_len"] = len(text)
-    env["raw_len"] = len(raw)
-    env["version_byte"] = raw[0] if raw else None
-    if len(raw) < 3 or raw[0] != 5:
-        out["note"] = ("not a version-5 header (or too short); nothing further to diagnose here. "
-                       "Report the envelope block above.")
-        return out
-    declared = int.from_bytes(raw[1:3], "big")
-    ct = raw[3:]
-    env["declared_plaintext_len"] = declared
-    env["ciphertext_len"] = len(ct)
-    env["block_aligned"] = (len(ct) % 16 == 0)
-    env["blocks"] = len(ct) // 16 if ct else 0
-    for key, iv, label in candidates:
-        att: dict = {"key_label": label, "key_len": len(key), "iv_len": len(iv)}
-        if not env["block_aligned"] or not ct:
-            att["result"] = "skipped: ciphertext not AES-block-aligned"
-            out["attempts"].append(att)
-            continue
-        try:
-            pt = _aes_cbc_decrypt(key, iv, ct)[:declared]
-        except Exception as err:  # noqa: BLE001 - report, never raise, in a diagnostic
-            att["result"] = f"decrypt error: {err}"
-            out["attempts"].append(att)
-            continue
-        records, i, clean = [], 0, True
-        while i + 3 <= len(pt):
-            idx, t, ln = pt[i], pt[i + 1], pt[i + 2]
-            if i + 3 + ln > len(pt):
-                clean = False
-                break
-            records.append((idx, t, _V5_TLV_NAMES.get(t, "?"), ln,
-                            _value_class(pt[i + 3:i + 3 + ln])))
-            i += 3 + ln
-        trailing = len(pt) - i
-        # The plaintext is cut to the declared length, so a right key leaves nothing over; a wrong
-        # one could still chain by chance, so every type must also be a known one.
-        att["clean_tlv_walk"] = (clean and trailing == 0 and bool(records)
-                                 and all(r[1] in _V5_TLV_NAMES for r in records))
-        att["records"] = [{"deviceIndex": r[0], "type": r[1], "type_name": r[2],
-                           "length": r[3], "value_class": r[4]} for r in records]
-        att["device_indexes"] = sorted({r[0] for r in records})
-        att["trailing_bytes"] = trailing
-        att["result"] = ("clean TLV walk" if att["clean_tlv_walk"]
-                         else "garbage (wrong key, or non-TLV body)")
-        if att["clean_tlv_walk"]:
-            out["ok"] = True
-        out["attempts"].append(att)
-    if not out["ok"]:
-        out["note"] = ("No key gave a clean TLV walk: the QR uses another key or another body "
-                       "layout. Report this whole block.")
-    return out
-
-
-def format_v5_diagnosis(info: dict) -> str:
-    """Format diagnose_v5_variant()'s result for the terminal; it holds no values."""
-    e = info.get("envelope", {})
-    lines = ["version-5 QR structure (no values shown; safe to share)"]
-    if e:
-        lines += [
-            f"  qr_text_len={e.get('qr_text_len')}  raw_len={e.get('raw_len')}  "
-            f"version_byte={e.get('version_byte')}",
-        ]
-        if "declared_plaintext_len" in e:
-            lines.append(
-                f"  declared_plaintext_len={e['declared_plaintext_len']}  "
-                f"ciphertext_len={e['ciphertext_len']}  block_aligned={e['block_aligned']}  "
-                f"blocks={e['blocks']}")
-    for a in info.get("attempts", []):
-        lines.append(f"  key[{a['key_label']}]: {a['result']}")
-        for r in a.get("records", []):
-            lines.append(f"      dev={r['deviceIndex']} type={r['type']}({r['type_name']}) "
-                         f"len={r['length']} value={r['value_class']}")
-        if a.get("records"):
-            lines.append(f"      device_indexes={a['device_indexes']} "
-                         f"trailing_bytes={a['trailing_bytes']}")
-    if info.get("note"):
-        lines.append(f"  note: {info['note']}")
+    if not info["provisionable"]:
+        lines += ["", "QR report (values masked: letters as A/a, digits as 9, binary as its length; "
+                      "safe to paste into an issue):"] + [f"  {line}" for line in info["report"]]
     return "\n".join(lines)
 
 
@@ -768,14 +867,7 @@ if __name__ == "__main__":
     ap.add_argument("--softap-psk", metavar="BSSID",
                     help="derive the camera's SoftAP WPA2-PSK from a scanned BSSID")
     ap.add_argument("--inspect", action="store_true",
-                    help="classify the QR's format (works for non-v5 QRs) instead of provisioning")
-    ap.add_argument("--diagnose-v5", action="store_true",
-                    help="report the structure of a version-5 QR that won't decrypt, "
-                         "without any value (safe to share)")
-    ap.add_argument("--try-key", metavar="HEX",
-                    help="with --diagnose-v5: also try this 16-byte AES key (hex)")
-    ap.add_argument("--try-iv", metavar="HEX",
-                    help="with --try-key: the IV (hex); defaults to the documented IV")
+                    help="classify the QR and describe its structure with every value masked, instead of provisioning")
     ap.add_argument("--selftest", action="store_true", help="run built-in known-vector self-test")
     ap.add_argument("--env", action="store_true", help="print as VTECH_* exports")
     a = ap.parse_args()
@@ -787,18 +879,6 @@ if __name__ == "__main__":
         if not text:
             ap.error("--inspect needs --qr TEXT or --image FILE")
         print(format_inspection(inspect_qr(text)))
-        sys.exit(0)
-    if a.diagnose_v5:
-        text = a.qr or (read_qr_image(a.image) if a.image else None)
-        if not text:
-            ap.error("--diagnose-v5 needs --qr TEXT or --image FILE")
-        cands = [(QR_AES_KEY_VT, QR_AES_IV, "VT"),
-                 (QR_AES_KEY_LF, QR_AES_IV, "LF"),
-                 (QR_V3_KEY, QR_V3_IV, "v3")]
-        if a.try_key:
-            iv = bytes.fromhex(a.try_iv) if a.try_iv else QR_AES_IV
-            cands.append((bytes.fromhex(a.try_key), iv, "--try-key"))
-        print(format_v5_diagnosis(diagnose_v5_variant(text, cands)))
         sys.exit(0)
     if a.avpwd:
         print(derive_authkey(a.avpwd))

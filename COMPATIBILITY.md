@@ -53,34 +53,13 @@ The known formats:
 |---|---|---|
 | **`0x05`** | `v5-ok` | The documented format. The QR carries each camera's UID **and** AV password, so the full credential set is provisioned offline from it. The report lists each camera with its mode: `enhanced` (password under TLV type 5, authKey derived) or `plain` (type 4, no authKey). This is the RM5754HD (enhanced). |
 | **`0x01`** | `v1-plain` | The QR carries each camera's UID and an 8-character token, which is the AV password of a **plain**-mode camera. It is provisioned offline with **no authKey**. (Observed on the RM5764HD / RM7766.) |
-| **`0x05`** | `v5-malformed` | A version-5 header, but neither known key gives a camera with both a UID and an AV password: either the body doesn't decrypt, or it carries no password. Go to **Step 1b**. |
-| anything else | `unknown-version` | Not a format this tool knows. The report gives the facts worth sharing (see Step 4). |
+| **`0x05`** | `v5-no-credentials` | The QR decrypts and lists its cameras, but no camera has both a UID and an AV password, so the credentials are not in the QR and it can't be provisioned offline. |
+| **`0x05`** | `v5-malformed` | A version-5 header, but no known key decrypts the body. |
+| anything else | `unknown-version` | Not a format this tool knows. |
 
-If you get **`v5-ok`** or **`v1-plain`**, go to Step 2. If you get **`v5-malformed`**, go to **Step 1b**. If you get **`unknown-version`**, skip to Step 4.
-
-## Step 1b — a version-5 QR that didn't yield credentials
-
-The tool tries both known keys, so a `v5-malformed` verdict means one of two things: the QR uses a key the
-tool doesn't know, or it decrypts but doesn't carry the camera's AV password. The diagnostic tells them apart
-by reading the QR's structure, without you sharing the QR or any credential.
-
-Run the diagnostic:
-
-```
-python3 vtech_provision.py --diagnose-v5 --qr "<the QR text>"
-# or from a photo:
-python3 vtech_provision.py --diagnose-v5 --image photo.jpg
-# to test a candidate key you have been given (hex):
-python3 vtech_provision.py --diagnose-v5 --qr "<the QR text>" --try-key <32 hex digits> [--try-iv <32 hex digits>]
-```
-
-It prints the envelope's sizes and, for each key it tries (the known ones and any `--try-key`), either
-`garbage` or `clean TLV walk` with each record's camera index, type, length and value class (`ascii`,
-`hex-ascii`, `binary` or `empty`). It never prints a value, so the whole block is safe to paste into an issue.
-A clean walk under a key confirms that key for your model, and its record types show whether an AV password
-(type 4 or 5) is in the QR.
-
-Report the output as it is. Don't add the QR text, a decoded UID or password, or a photo of the QR.
+If you get **`v5-ok`** or **`v1-plain`**, go to Step 2. For any other verdict, `--inspect` also prints a
+**QR report**: what it could make of the QR, with every value masked (each letter shown as `A` or `a`, each
+digit as `9`, binary as its length), so it holds none of your camera's credentials. Copy it for Step 4.
 
 ## Step 2 — turn a QR into credentials
 
@@ -136,10 +115,8 @@ issue as it is; it is also written to Home Assistant's log. Other useful details
 the VTech app:
 
 - the model number, and whether it pairs one or two cameras to a parent unit;
-- the `--inspect` **verdict line** and each camera's mode (and, for `unknown-version`, the whole report
-  line) — but **never paste the QR text itself or the decoded UID/token/password**: those are your camera's secrets;
-- for a **`v5-malformed`** model (Step 1b), the entire `--diagnose-v5` output block — it is structure and
-  metadata only (lengths, field types, value classes), with no values, so it is safe to share in full;
+- the `--inspect` **verdict line** and each camera's mode, and for a QR it can't provision, its whole QR
+  report — but **never paste the QR text itself or the decoded UID/token/password**: those are your camera's secrets;
 - the probe result (the interpretation line, not your credentials);
 - if you got a session: which Home Assistant entities worked, which were missing or wrong. The opcodes
   the integration uses are in `docs/vtech-lan-kit/docs/30-opcode-reference.md`; a model that connects but
