@@ -98,7 +98,21 @@ def test_secret_report_absent_without_register():
 def test_success_false_is_a_failure():
     bad = _responses(**{"/api/v1/account/verify/account-signin":
                         (200, {"success": False, "error": "verification-code-invalid"})})
-    with pytest.raises(plus.CloudError, match="success=false"):
+    with pytest.raises(plus.CloudError, match="verify"):
+        _run(bad)
+
+
+def test_wrong_code_400_without_success_key_is_a_failure():
+    # the documented 400 body has no "success" key — the old check let it through to oauth/token
+    bad = _responses(**{"/api/v1/account/verify/account-signin":
+                        (400, {"error": "verification-code-invalid"})})
+    with pytest.raises(plus.CloudError, match="verify"):
+        _run(bad)
+
+
+def test_signin_401_without_success_key_is_a_failure():
+    bad = _responses(**{"/api/v1/account/signin": (401, {"error": "unauthorized"})})
+    with pytest.raises(plus.CloudError, match="sign-in"):
         _run(bad)
 
 
@@ -106,6 +120,44 @@ def test_device_list_404_is_a_failure():
     bad = _responses(**{"/api/v1/account/device/": (404, {"message": "not found"})})
     with pytest.raises(plus.CloudError, match="device list failed"):
         _run(bad)
+
+
+def test_uid_as_dict_key_is_masked():
+    # an unknown record might key by UID; the "safe to share" report must not print it verbatim
+    odd = _responses(**{"/api/v1/account/device/":
+                        (200, {"devices": {"TESTUID0000000000001": {"account": "admin"}}})})
+    flow, _ = _run(odd)
+    blob = json.dumps(plus.masked_report(flow))
+    assert "TESTUID0000000000001" not in blob
+    assert "<key[20]:AAAAAAA9999999999999>" in blob
+    # a real field name is still kept
+    assert '"account"' in blob
+
+
+def test_masked_keys_do_not_collide():
+    m = plus.masked({"ABC1": 1, "ABC2": 2})           # both mask to the same shape
+    assert len(m) == 2 and "<key[4]:AAA9>" in m and "<key[4]:AAA9>#2" in m
+
+
+def test_register_requires_reveal_secrets(capsys):
+    transport, calls = _fake(_responses())
+    rc = plus.main(["--region", "us", "--email", "e@x.com", "--register"], transport=transport)
+    assert rc == 2
+    assert "reveal-secrets" in capsys.readouterr().err
+    assert calls == []            # refused before any network call
+
+
+def test_key_preserved_on_post_registration_failure():
+    # device list fails AFTER registration; the private key must still be recoverable from `out`
+    bad = _responses(**{"/api/v1/account/device/": (500, {"message": "server error"})})
+    transport, _ = _fake(bad)
+    client = plus.Client(plus.api_base("us"), "nid", "creds-helper", transport=transport)
+    out: dict = {}
+    with pytest.raises(plus.CloudError):
+        plus.run_flow("e@x.com", "pw", lambda: "123456", region="us", notification_id="nid",
+                      device_token="", register=True, out=out, client=client)
+    assert out["registered"] is True and out["rsa_key"] is not None
+    assert "rsa_private_key_pkcs8_pem" in plus.secret_report(out)
 
 
 def test_unexpected_response_shape_is_still_reported():

@@ -35,6 +35,7 @@ import http.cookiejar
 import json
 import math
 import os
+import re
 import secrets
 import ssl
 import sys
@@ -70,10 +71,27 @@ def mask_str(s: str) -> str:
                    for c in b)
 
 
+# A dict key is kept verbatim only if it looks like a field name; otherwise it is a value (e.g. a UID used
+# as a key) and must be masked too, or the "safe to share" report leaks it.
+_FIELD_NAME = re.compile(r"[a-z][A-Za-z_]{0,39}")
+_FIELD_NAME_ALLOW: frozenset[str] = frozenset()   # known field names with digits/caps; none confirmed yet
+
+
+def _mask_key(k: Any, used: dict[str, int]) -> str:
+    if isinstance(k, str) and (_FIELD_NAME.fullmatch(k) or k in _FIELD_NAME_ALLOW):
+        name = k
+    else:
+        name = f"<key[{len(str(k))}]:{mask_str(str(k))}>"
+    used[name] = used.get(name, 0) + 1
+    return name if used[name] == 1 else f"{name}#{used[name]}"   # number duplicate masked keys
+
+
 def masked(obj: Any) -> Any:
-    """A structure-preserving, value-free view: every scalar replaced by its type/length/shape."""
+    """A structure-preserving, value-free view: every scalar replaced by its type/length/shape, and dict
+    keys that aren't plain field names masked as well (an unknown record may key by UID)."""
     if isinstance(obj, dict):
-        return {k: masked(v) for k, v in obj.items()}
+        used: dict[str, int] = {}
+        return {_mask_key(k, used): masked(v) for k, v in obj.items()}
     if isinstance(obj, list):
         return [masked(x) for x in obj]
     if isinstance(obj, bool):
@@ -259,23 +277,26 @@ def _message(body: dict[str, Any]) -> str:
     return ""
 
 
-def _require_success(step: str, body: dict[str, Any]) -> None:
-    """Many endpoints return HTTP 200 with {"success": false}; treat that as a failure."""
-    if body.get("success") is False:
-        raise CloudError(f"{step} returned success=false {_message(body)}".rstrip())
+def _require(step: str, status: int, body: dict[str, Any]) -> None:
+    """A step is good only on HTTP 200 with success=true; a 400/401 (or a 200 {"success": false}) fails.
+    (The error body for a wrong code or password has no `success` key, so checking `is False` isn't enough.)"""
+    if status != 200 or body.get("success") is not True:
+        raise CloudError(f"{step} failed: HTTP {status} {_message(body)}".rstrip())
 
 
 # ── The flow (06-cloud-credentials-plus.md, "The login + fetch sequence") ─────
 def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: str,
-             notification_id: str, device_token: str, register: bool,
+             notification_id: str, device_token: str, register: bool, out: dict[str, Any] | None = None,
              client: Client | None = None, say: Callable[[str], None] = lambda _: None) -> dict[str, Any]:
     client = client or Client(api_base(region), notification_id, DEVICE_MODEL)
+    out = {} if out is None else out        # filled as we go, so a caller can recover a key after a failure
+    out["registered"], out["rsa_key"] = False, None
 
     # 1. sign in -> email 2FA challenge
-    _, signin = client.call("sign-in", "POST", "/api/v1/account/signin",
-                            {"token": device_token, "email": email, "password": password},
-                            ok=(200, 400, 401, 403))
-    _require_success("sign-in", signin)
+    status, signin = client.call("sign-in", "POST", "/api/v1/account/signin",
+                                 {"token": device_token, "email": email, "password": password},
+                                 ok=(200, 400, 401, 403))
+    _require("sign-in (wrong email or password?)", status, signin)
 
     # 2. verify the emailed code (carried on the same cookie jar)
     if signin.get("verification_email_require"):
@@ -283,9 +304,9 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
         code = ask_code().strip()
         if not code:
             raise CloudError("no verification code given")
-        _, verify = client.call("verify", "POST", "/api/v1/account/verify/account-signin",
-                                {"verification_code": code}, ok=(200, 400))
-        _require_success("verify", verify)
+        status, verify = client.call("verify", "POST", "/api/v1/account/verify/account-signin",
+                                     {"verification_code": code}, ok=(200, 400))
+        _require("verify (wrong or expired code?)", status, verify)
 
     # 3. bearer token
     _, tok = client.call("token", "GET", "/api/v1/oauth/token")
@@ -294,18 +315,20 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
         raise CloudError("no access token returned")
     client.set_bearer(bearer)
 
-    # 4. (opt-in) register our RSA public key — only if asked, as it overwrites the account's stored key
-    key = None
+    # 4. (opt-in) register our RSA public key — only if asked, as it overwrites the account's stored key.
+    #    The key is stored in `out` before the PUT, so a later failure doesn't lose it.
     if register:
-        key = generate_rsa()
-        _, reg = client.call("key registration", "PUT", "/api/v1/account/key/pass",
-                             {"token": device_token, "public_key": public_key_pem(key).strip()})
-        _require_success("key registration", reg)
+        out["rsa_key"] = generate_rsa()
+        status, reg = client.call("key registration", "PUT", "/api/v1/account/key/pass",
+                                  {"token": device_token, "public_key": public_key_pem(out["rsa_key"]).strip()})
+        _require("key registration", status, reg)
+        out["registered"] = True
         say("Registered a generated RSA public key on the account (the app's stored key was overwritten).")
 
     # 5. device list (raw; schema not confirmed)
     _, devices = client.call("device list", "GET", "/api/v1/account/device/")
-    return {"registered": register, "rsa_key": key, "devices": devices}
+    out["devices"] = devices
+    return out
 
 
 # ── Reports ───────────────────────────────────────────────────────────────────
@@ -331,16 +354,18 @@ def masked_report(flow: dict[str, Any]) -> dict[str, Any]:
         "note": "login flow only; device-record format and AV-password encryption are not confirmed. "
                 "This report is masked (A/a/9 shapes, no values) and safe to share. Pass --reveal-secrets "
                 "for the raw data and a private key, which are NOT safe to share.",
-        "public_key_registered": flow["registered"],
-        "device_list_response_masked": masked(flow["devices"]),
+        "public_key_registered": flow.get("registered", False),
+        "device_list_response_masked": masked(flow.get("devices")),
         "next_steps_for_agent": _NEXT_STEPS,
     }
 
 
 def secret_report(flow: dict[str, Any]) -> dict[str, Any]:
-    """Raw device list + the generated private key. Contains secrets; do not share."""
-    out: dict[str, Any] = {"device_list_response_raw": flow["devices"]}
-    if flow["rsa_key"] is not None:
+    """Raw device list (if fetched) + the generated private key. Contains secrets; do not share."""
+    out: dict[str, Any] = {}
+    if "devices" in flow:
+        out["device_list_response_raw"] = flow["devices"]
+    if flow.get("rsa_key") is not None:
         out["rsa_private_key_pkcs8_pem"] = private_key_pem(flow["rsa_key"])
         out["rsa_public_key_spki_pem"] = public_key_pem(flow["rsa_key"])
     return out
@@ -360,6 +385,17 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
     ap.add_argument("--trace", action="store_true", help="show each request and response, every value masked")
     a = ap.parse_args(argv)
 
+    def say(msg: str) -> None:
+        print(msg, file=sys.stderr)
+
+    # Refuse --register without --reveal-secrets BEFORE any network call: --register overwrites the account's
+    # key, and without --reveal-secrets the matching private key is discarded, so the user takes the risk for
+    # nothing.
+    if a.register and not a.reveal_secrets:
+        say("error: --register changes your account's stored key and is only allowed with --reveal-secrets, "
+            "otherwise the generated private key is thrown away and you gain nothing")
+        return 2
+
     def ask(prompt: str, secret: bool = False) -> str:
         if not sys.stdin.isatty():
             raise CloudError(f"{prompt.rstrip(': ')} needed: set it in the environment (see --help)")
@@ -368,9 +404,7 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         print(prompt, end="", file=sys.stderr, flush=True)
         return input()
 
-    def say(msg: str) -> None:
-        print(msg, file=sys.stderr)
-
+    out: dict[str, Any] = {}
     try:
         region = (a.region or ask("Account region (eu, us, ...): ")).strip()
         if not region:
@@ -381,20 +415,25 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         device_token = os.environ.get("VTECH_DEVICE_TOKEN", "")
         client = Client(api_base(region), notification_id, DEVICE_MODEL, transport,
                         trace=say if a.trace else None)
-        flow = run_flow(email, password,
-                        lambda: os.environ.get("VTECH_CODE") or ask("Verification code from the email: "),
-                        region=region, notification_id=notification_id, device_token=device_token,
-                        register=a.register, client=client, say=say)
+        run_flow(email, password,
+                 lambda: os.environ.get("VTECH_CODE") or ask("Verification code from the email: "),
+                 region=region, notification_id=notification_id, device_token=device_token,
+                 register=a.register, out=out, client=client, say=say)
     except CloudError as err:
         say(f"error: {err}")
+        # If a key was registered before the failure, surface it (with --reveal-secrets) so it isn't lost —
+        # the account's stored key was already overwritten.
+        if a.reveal_secrets and out.get("rsa_key") is not None:
+            say("--- a key was registered before this failure; printing it so it isn't lost ---")
+            print(json.dumps(secret_report(out), indent=2))
         return 1
     except (KeyboardInterrupt, EOFError):
         return 130
 
-    print(json.dumps(masked_report(flow), indent=2))
+    print(json.dumps(masked_report(out), indent=2))
     if a.reveal_secrets:
         say("--- below contains secrets; do not share ---")
-        print(json.dumps(secret_report(flow), indent=2))
+        print(json.dumps(secret_report(out), indent=2))
     return 0
 
 

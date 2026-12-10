@@ -84,8 +84,8 @@ Notes:
 ### Device record → credential set — not confirmed
 
 The format of a populated `devices[]` entry is not confirmed, and whether the AV password is returned in
-clear or encrypted is not confirmed. A client must emit the device response **as received** (its shape, not
-its values) so the UID / AV account / AV password can be located and, if encrypted, decrypted after
+clear or encrypted is not confirmed. A client must report the device response's **shape, with its values
+masked**, so the UID / AV account / AV password can be located and, if encrypted, decrypted after
 inspection. Do not assume the Pro schema (`result[].info.password`): the Plus response is keyed `devices[]`
 and its field names and any encryption wrapper are not known.
 
@@ -114,9 +114,9 @@ credentials client ignores it.
 
 ## Side effect
 
-Registering a public key (step 4) changes the account's stored key. The official app registers its own key
-on each sign-in, so a later app sign-in overwrites a client-registered key; but between a client run and the
-next app sign-in, a device secret the app fetches may be encrypted to the client's key and the app may be
-unable to use it. This matters for a signed-in parent handset on a live baby monitor. A client must only run
-against its own account, must make this effect explicit, and should register a key only when a device field
-looks encrypted and needs decrypting.
+Registering a public key (step 4) changes the account's stored key. While the account holds the client's
+key, a device secret encrypted to the current key is decryptable only with the client's private key, so the
+app may be unable to use it; whether and when the app re-registers its own key and recovers is not confirmed.
+This matters for a signed-in parent handset on a live baby monitor. A client must only run against its own
+account, must make this effect explicit, and should register a key only when a device field looks encrypted
+and needs decrypting.
