@@ -18,11 +18,11 @@ Use this when you have the credentials from somewhere else, such as the helper b
 ## 3. From your VTech cloud account (helper tool)
 
 If the QR doesn't work for you and your cameras are set up in the **MyVTech Baby Pro** app, the helper
-[`tools/vtech_cloud_credentials.py`](tools/vtech_cloud_credentials.py) logs in to your VTech account, reads
+[`tools/vtech_cloud_credentials_pro.py`](tools/vtech_cloud_credentials_pro.py) logs in to your VTech account, reads
 its list of cameras, and prints each one's UID and AV password. Then add the camera with option 2.
 
 ```
-python3 tools/vtech_cloud_credentials.py --email you@example.com
+python3 tools/vtech_cloud_credentials_pro.py --email you@example.com
 ```
 
 It needs Python 3.10 or later and nothing else. Run it on any computer; it doesn't need to be on the
@@ -48,3 +48,21 @@ hidden.
 The cloud doesn't say which security mode a camera uses; the integration finds out when it connects. If a
 camera's credentials change later (a Wi-Fi change or "Update security key"), run the helper again and use
 **Reconfigure**.
+
+### MyVTech Baby Plus (RM5766V2) — partial
+
+If your cameras are set up in the **MyVTech Baby Plus** app (RM5766V2), that is a different cloud, and the
+flow is only partly mapped. [`tools/vtech_cloud_credentials_plus.py`](tools/vtech_cloud_credentials_plus.py)
+signs in, completes the emailed 2FA (which the Plus cloud asks for **every** time), and fetches your device
+list — but it does **not** print finished credentials, because the device-record format and whether the AV
+password is returned encrypted have not been confirmed.
+
+```
+python3 tools/vtech_cloud_credentials_plus.py --email you@example.com
+```
+
+Instead it prints an **agent report**: the raw device data, your account record, and a freshly generated RSA
+**private** key, so a follow-up step (or an AI agent) can locate the UID / AV password and decrypt it if it
+is encrypted. Note it **registers a public key on your account** by default (the same thing the app does on
+each login); pass `--no-register` to leave the account untouched. Protocol and the open questions:
+`docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.

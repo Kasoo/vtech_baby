@@ -20,7 +20,7 @@ both the IOTC connect and the AV login:
 
 - **Enhanced** — the IOTC connect requires the per-camera authKey, and the AV login is DTLS-PSK
   (`security_mode = 1`). Credentials come from the pairing QR / cloud (`05-provisioning.md`,
-  `06-cloud-credentials.md`).
+  `06-cloud-credentials-pro.md`, `06-cloud-credentials-plus.md`).
 - **Plain** — the camera uses **no key authentication** and **no DTLS**. The IOTC connect carries no authKey,
   and the AV login runs in plain security mode (`security_mode = 0`). The only per-camera secret is the AV
   password.

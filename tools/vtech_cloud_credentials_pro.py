@@ -4,9 +4,9 @@
 For cameras set up with the MyVTech Baby Pro app, when the pairing QR can't be used. It logs in to the
 account the way the app does, reads the account's device list, and prints each camera's UID and AV
 password, which the integration's "Type the camera's UID and password" option takes. Protocol:
-docs/vtech-lan-kit/docs/06-cloud-credentials.md.
+docs/vtech-lan-kit/docs/06-cloud-credentials-pro.md.
 
-    python3 vtech_cloud_credentials.py [--email EMAIL] [--format table|env|json] [--trace]
+    python3 vtech_cloud_credentials_pro.py [--email EMAIL] [--format table|env|json] [--trace]
 
 Python 3.10 or later, standard library only. Nothing is written to disk. The account password is read
 from VTECH_PASSWORD or prompted for; it is never a command-line argument.
@@ -44,7 +44,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-# App-wide constants (06-cloud-credentials.md, "App-wide constants"): the same for every install.
+# App-wide constants (06-cloud-credentials-pro.md, "App-wide constants"): the same for every install.
 AM1 = "https://myvtechbaby-am1.vtech.com"
 MERCHANT = "https://myvt1080p-api.vtech.com"
 VSAAS = "https://vsaas-gateway.kalayservice.com"
@@ -258,7 +258,7 @@ def _message(body: dict[str, Any]) -> str:
     return ""
 
 
-# ── The flow (06-cloud-credentials.md, "The login + fetch sequence") ─────────
+# ── The flow (06-cloud-credentials-pro.md, "The login + fetch sequence") ─────────
 def helper_uuid(email: str, say: Callable[[str], None]) -> str:
     """VTECH_UUID if set, else the id keyed by this computer's machine id, else a one-off random id."""
     if uuid := os.environ.get("VTECH_UUID", "").strip():

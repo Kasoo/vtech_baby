@@ -7,7 +7,8 @@ Read in order:
 |---|---|
 | [`00-prerequisites.md`](00-prerequisites.md) | Key material and native libraries required before any connection. |
 | [`05-provisioning.md`](05-provisioning.md) | Deriving the per-camera credential set (UID, AV password, authKey) offline from the pairing QR. |
-| [`06-cloud-credentials.md`](06-cloud-credentials.md) | Pulling the same credential set from the owner's cloud account (for v1-QR cameras that don't carry the AV password); login sequence, device-list schema, the device-identifier/2FA problem, and a standalone creds-helper. |
+| [`06-cloud-credentials-pro.md`](06-cloud-credentials-pro.md) | **MyVTech Baby Pro (1080p) cloud.** Pulling the same credential set from the owner's cloud account (for v1-QR cameras that don't carry the AV password); login sequence, device-list schema, the device-identifier/2FA problem, and a standalone creds-helper. |
+| [`06-cloud-credentials-plus.md`](06-cloud-credentials-plus.md) | **MyVTech Baby Plus (RM5766V2) cloud** — a different `vtbm01` backend. Sign-in → mandatory email-2FA → bearer → client RSA public-key registration → device list. Login flow observed; the populated device-record shape and AV-password encryption are not yet known (marked unverified/unknown). |
 | [`07-wifi-pairing.md`](07-wifi-pairing.md) | First-time Wi-Fi pairing of a factory/reset camera over its SoftAP: deriving the SoftAP PSK from the BSSID, and the `0x332`/`0x342` provisioning exchange that sets the AV password and hands the camera a target network. |
 | [`09-enhanced-activation.md`](09-enhanced-activation.md) | Converting a plain camera to enhanced mode (`0x7ef`): preconditions, the activation IOCtrl, verification, and the single known recovery path. Partially unverified camera-side. |
 | [`10-transport-session.md`](10-transport-session.md) | Transport model, session establishment, and the connect/auth call sequence. |

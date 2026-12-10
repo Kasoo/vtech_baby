@@ -1,4 +1,4 @@
-"""The cloud credentials helper (tools/vtech_cloud_credentials.py), offline: a fake transport stands in for
+"""The cloud credentials helper (tools/vtech_cloud_credentials_pro.py), offline: a fake transport stands in for
 VTech's servers. Synthetic accounts and cameras only."""
 import base64
 import importlib.util
@@ -16,8 +16,8 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from vtech_lan import provision
 
-_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tools", "vtech_cloud_credentials.py")
-_spec = importlib.util.spec_from_file_location("vtech_cloud_credentials", _PATH)
+_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tools", "vtech_cloud_credentials_pro.py")
+_spec = importlib.util.spec_from_file_location("vtech_cloud_credentials_pro", _PATH)
 vcc = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = vcc                   # dataclasses resolve their module by name
 _spec.loader.exec_module(vcc)

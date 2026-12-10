@@ -1,4 +1,8 @@
-# 06 — Credential provisioning from the cloud account
+# 06 (Pro) — Credential provisioning from the cloud account (MyVTech Baby Pro)
+
+This covers the **MyVTech Baby Pro** family (the 1080p line), whose cloud account runs on the
+`myvtechbaby-am1` / `vt1080p` / Kalay VSaaS backend. The **MyVTech Baby Plus** family (RM5766V2) uses a
+different, self-contained `vtbm01` cloud — its flow is in **`06-cloud-credentials-plus.md`**.
 
 `05-provisioning.md` recovers the credential set offline from the pairing QR, in both its formats. The
 cloud account is the other source: for any camera already paired to an account, the account's device list
@@ -17,7 +21,7 @@ and prints the per-camera credential set is enough; the LAN protocol (`10`+) is 
 > This spec covers *reading* the account's device list, not first-time pairing (which happens over the
 > vendor P2P layer, not an HTTPS endpoint — see *First-time pairing*, below).
 
-The reference implementation of this flow is `tools/vtech_cloud_credentials.py` at the repository root
+The reference implementation of this flow is `tools/vtech_cloud_credentials_pro.py` at the repository root
 (stdlib-only; it runs the sequence below and derives each authKey). Provenance: every step was captured live
 from the official app (okhttp over TLS) and decoded; marked **[live]** below. The derivation is **[live]**
 + cross-checked byte-for-byte against the on-camera authKey.
