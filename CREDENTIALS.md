@@ -69,9 +69,10 @@ generated RSA private key; **that output contains secrets and must not be shared
   known; it sends an empty token and a random id, which the server may reject.
 - **Two-factor every time, in testing.** The Plus cloud asked for an emailed code on each sign-in, even for
   a device already trusted; whether an account with two-step verification turned off skips it is not known.
-- **`--register` changes your account.** Off by default. It uploads a key the way the app does, which
-  **overwrites the app's stored key**, so the app may be unable to use its cameras until its next sign-in —
-  on a live baby monitor with a signed-in handset, that can interrupt it. Use it only if a device field
-  looks encrypted and needs decrypting, and only on your own account.
+- **`--register` changes your account.** Off by default, and only allowed together with `--reveal-secrets`.
+  It uploads a key the way the app does, which **overwrites the app's stored key**, so the app may be unable
+  to use its cameras until it registers its own key again — whether and when it does that is not known, and
+  on a live baby monitor with a signed-in handset that can interrupt it. Use it only if a device field looks
+  encrypted and needs decrypting, and only on your own account.
 
 Protocol and the open questions: `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.

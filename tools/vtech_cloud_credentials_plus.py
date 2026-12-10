@@ -17,11 +17,12 @@ must send are unknown; this tool sends an empty token and a random id, which the
 Python 3.10 or later, standard library only. The account password is read from VTECH_PASSWORD or prompted
 for; it is never a command-line argument. The emailed 2FA code is read from VTECH_CODE or prompted for.
 
-`--register` (off by default) generates an RSA keypair and PUTs its public key — the same call the app
-makes. It CHANGES the account's stored key, and the app may then be unable to decrypt device secrets until
-its next sign-in, so only use it if a device field looks encrypted, and only on your own account.
-`--reveal-secrets` additionally prints the raw device list and the generated RSA private key; that output
-contains secrets and must not be shared.
+`--register` (off by default, and only allowed with `--reveal-secrets`) generates an RSA keypair and PUTs
+its public key — the same call the app makes. It CHANGES the account's stored key, and the app may then be
+unable to decrypt device secrets until it registers its own key again — whether and when it does that is not
+known. Use it only if a device field looks encrypted, and only on your own account. `--reveal-secrets`
+additionally prints the raw device list and the generated RSA private key; that output contains secrets and
+must not be shared.
 
 Environment: VTECH_EMAIL, VTECH_PASSWORD, VTECH_CODE, VTECH_REGION, VTECH_NOTIFICATION_ID, VTECH_DEVICE_TOKEN.
 """
@@ -421,10 +422,14 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
                  register=a.register, out=out, client=client, say=say)
     except CloudError as err:
         say(f"error: {err}")
-        # If a key was registered before the failure, surface it (with --reveal-secrets) so it isn't lost —
-        # the account's stored key was already overwritten.
+        # A key is generated before the registration PUT, so after a failure it may or may not have reached
+        # the server. Surface it (with --reveal-secrets) either way, but say which case it is.
         if a.reveal_secrets and out.get("rsa_key") is not None:
-            say("--- a key was registered before this failure; printing it so it isn't lost ---")
+            if out.get("registered"):
+                say("--- a key was registered before this failure; printing it so it isn't lost ---")
+            else:
+                say("--- a key was generated but the registration call did not clearly succeed; it may or "
+                    "may not be on the account. Printing it so it isn't lost ---")
             print(json.dumps(secret_report(out), indent=2))
         return 1
     except (KeyboardInterrupt, EOFError):
