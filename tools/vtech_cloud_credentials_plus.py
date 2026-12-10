@@ -11,8 +11,11 @@ with no credential values in it.
 
     python3 vtech_cloud_credentials_plus.py --region us [--email EMAIL] [--register] [--reveal-secrets]
 
-NOT YET TESTED against the live server. The sign-in `token` and `x-mobile-notification-id` a non-app client
-must send are unknown; this tool sends an empty token and a random id, which the server may reject.
+Against the live server it gets through sign-in and 2FA (a random 6-char `token` and a stable self-chosen
+`x-mobile-notification-id` are accepted), then STOPS at `GET /api/v1/oauth/token` with
+`401 "signature not found"`: every request after sign-in must carry an `x-request-signature` (an RSA
+signature over the request, verified against a key registered at `/account/key/pass`). This tool does not
+sign requests yet, so it cannot reach the device list. See `06-cloud-credentials-plus.md`.
 
 Python 3.10 or later, standard library only. The account password is read from VTECH_PASSWORD or prompted
 for; it is never a command-line argument. The emailed 2FA code is read from VTECH_CODE or prompted for.
@@ -32,6 +35,8 @@ import argparse
 import base64
 import getpass
 import gzip
+import hashlib
+import hmac
 import http.cookiejar
 import json
 import math
@@ -39,8 +44,10 @@ import os
 import re
 import secrets
 import ssl
+import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import zlib
@@ -52,6 +59,16 @@ MERCHANT_ID = "VTBM01"
 DEVICE_MODEL = "creds-helper"
 TIMEOUT_S = 30
 
+# The observed x-mobile-notification-id is 16 hex chars (8 bytes). Like the Pro helper's device id, keep it
+# stable per computer+account (an HMAC keyed by the machine id) so repeat runs reuse one trusted-device
+# entry instead of adding a new one each time.
+_MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+_DEVICE_SALT = b"vtech-baby-plus-creds-helper/v1"
+# The observed `token` field is a short (6-char) mixed-case alphanumeric value; what it encodes and whether
+# the server validates it are not known. A random value of the same shape is our best guess.
+_TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+_TOKEN_LEN = 6
+
 
 class CloudError(Exception):
     """A failed step, with a message for the user."""
@@ -59,6 +76,49 @@ class CloudError(Exception):
 
 def api_base(region: str) -> str:
     return f"https://vtbm01-{region}-api.vtech.com"
+
+
+# ── Per-install identity ──────────────────────────────────────────────────────
+def machine_secret() -> bytes | None:
+    """This computer's install id (systemd machine-id, macOS IOPlatformUUID, Windows MachineGuid), or None.
+    Used only as an HMAC key, never sent."""
+    value = ""
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                                winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                value = str(winreg.QueryValueEx(key, "MachineGuid")[0])
+        except OSError:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True,
+                                 text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+        value = m.group(1) if m else ""
+    else:
+        for path in _MACHINE_ID_PATHS:
+            try:
+                with open(path, encoding="ascii") as f:
+                    value = f.read().strip()
+            except (OSError, ValueError):
+                continue
+            if value:
+                break
+    value = value.strip()
+    if not value.strip("0-") or value == "uninitialized":
+        return None
+    return value.encode()
+
+
+def device_notification_id(email: str, secret: bytes) -> str:
+    """A stable 16-hex x-mobile-notification-id for an account, keyed by `secret` (the machine id), so it is
+    the same on every run on this computer and can't be derived from the email alone."""
+    e = unicodedata.normalize("NFC", email).strip().casefold()
+    return hmac.new(secret, _DEVICE_SALT + b"\0" + e.encode(), hashlib.sha256).hexdigest()[:16]
 
 
 # ── Masking (same A/a/9 shape as vtech_lan/report.py) ─────────────────────────
@@ -309,8 +369,15 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
                                      {"verification_code": code}, ok=(200, 400))
         _require("verify (wrong or expired code?)", status, verify)
 
-    # 3. bearer token
-    _, tok = client.call("token", "GET", "/api/v1/oauth/token")
+    # 3. bearer token. Every request from here on must carry an x-request-signature (an RSA signature over
+    #    the request, verified against a key registered at /account/key/pass). This tool does not sign
+    #    requests, so the server refuses with 401 "signature not found" — sign-in and 2FA worked, but the
+    #    flow stops here until request signing is implemented (see 06-cloud-credentials-plus.md).
+    status, tok = client.call("oauth token", "GET", "/api/v1/oauth/token", ok=(200, 401))
+    if status == 401:
+        raise CloudError(f"oauth token: HTTP 401 {_message(tok)} — requests after sign-in must carry an "
+                         "x-request-signature (RSA request signing) that this tool does not implement; "
+                         "sign-in and 2FA succeeded, so it stops here")
     bearer = tok.get("access_token")
     if not isinstance(bearer, str) or not bearer:
         raise CloudError("no access token returned")
@@ -412,8 +479,18 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
             raise CloudError("a region is required (e.g. --region us)")
         email = (a.email or os.environ.get("VTECH_EMAIL") or ask("VTech account email: ")).strip()
         password = os.environ.get("VTECH_PASSWORD") or ask("Password: ", secret=True)
-        notification_id = os.environ.get("VTECH_NOTIFICATION_ID") or secrets.token_hex(8)
-        device_token = os.environ.get("VTECH_DEVICE_TOKEN", "")
+        notification_id = os.environ.get("VTECH_NOTIFICATION_ID")
+        if not notification_id:
+            secret = machine_secret()
+            if secret is None:
+                say("No machine id on this computer, so a new device id is used each run (another "
+                    "trusted-device entry per run). Set VTECH_NOTIFICATION_ID to a fixed 16-hex id to avoid this.")
+                secret = secrets.token_bytes(32)
+            notification_id = device_notification_id(email, secret)
+        # The `token` field's meaning is unknown; a random value of the observed shape is a guess (override
+        # with VTECH_DEVICE_TOKEN if it turns out to be a specific/static value).
+        device_token = os.environ.get("VTECH_DEVICE_TOKEN") or \
+            "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(_TOKEN_LEN))
         client = Client(api_base(region), notification_id, DEVICE_MODEL, transport,
                         trace=say if a.trace else None)
         run_flow(email, password,

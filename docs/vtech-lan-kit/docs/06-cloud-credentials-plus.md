@@ -30,11 +30,14 @@ rate-limits the sign-in and verify endpoints.
 
 Two values are per-install, not shared constants:
 
-- **`x-mobile-notification-id`** — a per-install device/notification token, sent on every request. It is the
+- **`x-mobile-notification-id`** — a 16-hex-character per-install id, sent on every request. It is the
   identity the account's trusted-device list keys on (the account record lists it under `mobiles[]` with a
-  `trusted_status`). How a non-app client obtains a value the server will accept is not known.
-- **The sign-in `token`** — a device/attestation value in the sign-in body (step 1), distinct from the
-  bearer token. Its source is not known.
+  `trusted_status`). The server does not appear to validate its structure, only to remember which values it
+  has trusted; how a non-app client obtains one the server will accept is not confirmed.
+- **The `token` field** — present in the sign-in body (step 1) and the key-registration body (step 4),
+  distinct from the bearer. In the key-registration request it is a short **6-character mixed-case
+  alphanumeric** value; what it encodes, whether it is static for the app or per-request, whether the
+  sign-in `token` is the same, and whether the server validates it are all not confirmed.
 
 ## The login + fetch sequence
 
@@ -73,11 +76,20 @@ Notes:
   the body; step 2 must reuse the same cookie jar. `verification_guid` appears in step 1 and is not echoed
   in the step-2 body.
 - **Bearer.** The bearer token is fetched separately (step 3), after verification; sign-in does not return it.
-- **Public key.** Step 4 registers an **RSA-2048** public key on the account. A client holds the matching
-  private key. It is not confirmed whether the device secret in step 5 is encrypted to this key; the
-  endpoint exists and precedes the device fetch. It is also not confirmed whether the server encrypts to the
-  most recently registered key or to the key present when a camera was paired. Registering a key overwrites
-  the account's stored key (see *Side effect*).
+- **Request signing — the real authentication gate.** Every request from step 3 onward carries
+  `x-request-timestamp` (epoch ms) and **`x-request-signature`**, a base64 **RSA-2048 signature** (256 bytes)
+  made with the private key whose public half is registered at step 4, and verified by the server against
+  that registered key. A request without it is refused: `GET /api/v1/oauth/token` returns
+  **`401 "Authentication failed due to signature not found."`** So a client must register its own public key
+  and sign each request. The sign-in `token` field is **not** this gate — sign-in and the 2FA verify succeed
+  with a random `token` and a self-chosen `x-mobile-notification-id`; the signature is what the later steps
+  require. The exact bytes that are signed (the canonical string, hash and padding) are **not confirmed**.
+  Note the ordering: step 4 (registration) is itself a signed request in the observed flow, so a key was
+  already registered from an earlier session — how a brand-new key is first registered (what authenticates
+  that first `PUT`) is not confirmed.
+- **Public key use.** The registered key is used to sign requests (above). Whether the same key also encrypts
+  a device secret returned at step 5 is **not confirmed**. Registering a key overwrites the account's stored
+  key (see *Side effect*).
 - `PUT {API}/api/v1/account {"language":"<cc>"}` and `/api/v1/subscription/...` calls also occur around this
   point; neither is needed for credentials.
 
@@ -102,13 +114,20 @@ credentials client ignores it.
 
 ## Not confirmed
 
+- **The `x-request-signature` construction** — the canonical string that is signed (and the hash and RSA
+  padding). Without it a client cannot pass `oauth/token` or any later step. (It is an RSA signature over
+  per-request data including at least the timestamp; a captured public key plus the signed requests verify a
+  guess offline.)
+- **First-time key registration** — what authenticates the very first `PUT /account/key/pass` for a key the
+  account has never seen (the observed registration was itself a signed request, i.e. a re-registration).
 - The format of a populated device record: where UID / AV account / AV password sit, and whether the AV
   password (or the whole record) is encrypted.
-- Whether step 5 encrypts to the step-4 public key (so a freshly generated client keypair decrypts it), the
-  padding scheme, and whether existing devices are re-encrypted to a newly registered key.
+- Whether the device secret is encrypted to the registered key at all (its confirmed use is request signing).
 - Whether `derive_authkey` reproduces the Plus LAN authKey.
 - Whether a persisted token or the `trusted_status` flag lets a later sign-in skip the emailed code.
-- How a non-app client obtains a `token` and `x-mobile-notification-id` the server accepts.
+- What the `token` field is (static app value, per-request value, or something else) and whether a random
+  6-character value is accepted; whether a non-app client's `x-mobile-notification-id` (any 16-hex value) is
+  accepted, and whether a stable id lets a later sign-in skip the emailed code.
 - First-time pairing of a new camera (as with Pro, assumed to be a P2P action at the camera, not an HTTPS
   call).
 

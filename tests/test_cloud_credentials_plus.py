@@ -116,6 +116,13 @@ def test_signin_401_without_success_key_is_a_failure():
         _run(bad)
 
 
+def test_oauth_token_401_explains_request_signing():
+    bad = _responses(**{"/api/v1/oauth/token":
+                        (401, {"message": "Authentication failed due to signature not found."})})
+    with pytest.raises(plus.CloudError, match="x-request-signature"):
+        _run(bad)
+
+
 def test_device_list_404_is_a_failure():
     bad = _responses(**{"/api/v1/account/device/": (404, {"message": "not found"})})
     with pytest.raises(plus.CloudError, match="device list failed"):
@@ -175,6 +182,36 @@ def test_region_required(monkeypatch, capsys):
     rc = plus.main(["--email", "e@x.com"], transport=transport)
     assert rc == 1
     assert "region" in capsys.readouterr().err.lower()
+
+
+def test_notification_id_is_stable_16_hex():
+    nid = plus.device_notification_id("You@Example.com", b"machine-secret")
+    assert len(nid) == 16 and all(c in "0123456789abcdef" for c in nid)
+    # stable for the same computer + email (case/space-insensitive), different for another email
+    assert nid == plus.device_notification_id(" you@example.com ", b"machine-secret")
+    assert nid != plus.device_notification_id("other@example.com", b"machine-secret")
+    assert nid != plus.device_notification_id("You@Example.com", b"other-secret")
+
+
+def test_random_token_shape(monkeypatch):
+    monkeypatch.delenv("VTECH_DEVICE_TOKEN", raising=False)
+    monkeypatch.delenv("VTECH_NOTIFICATION_ID", raising=False)
+    monkeypatch.setenv("VTECH_PASSWORD", "pw")
+    monkeypatch.setenv("VTECH_CODE", "123456")
+    sent = {}
+    base = _responses()
+
+    def transport(method, url, headers, body):
+        path = url.split("vtech.com")[1]
+        if path == "/api/v1/account/signin":
+            sent["token"] = json.loads(body)["token"]
+            sent["nid"] = headers["x-mobile-notification-id"]
+        status, data = base.get(path, (404, {}))
+        return status, json.dumps(data).encode()
+
+    assert plus.main(["--region", "us", "--email", "e@x.com"], transport=transport) == 0
+    assert len(sent["token"]) == 6 and sent["token"].isalnum()
+    assert len(sent["nid"]) == 16 and all(c in "0123456789abcdef" for c in sent["nid"])
 
 
 def test_trace_masks_all_values(capsys):
