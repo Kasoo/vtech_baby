@@ -49,20 +49,29 @@ The cloud doesn't say which security mode a camera uses; the integration finds o
 camera's credentials change later (a Wi-Fi change or "Update security key"), run the helper again and use
 **Reconfigure**.
 
-### MyVTech Baby Plus (RM5766V2) — partial
+### MyVTech Baby Plus (RM5766V2) — partial, for inspection only
 
 If your cameras are set up in the **MyVTech Baby Plus** app (RM5766V2), that is a different cloud, and the
 flow is only partly mapped. [`tools/vtech_cloud_credentials_plus.py`](tools/vtech_cloud_credentials_plus.py)
-signs in, completes the emailed 2FA (which the Plus cloud asks for **every** time), and fetches your device
-list — but it does **not** print finished credentials, because the device-record format and whether the AV
-password is returned encrypted have not been confirmed.
+signs in, completes the emailed verification code, and fetches your device list — but it does **not** print
+finished credentials, because the device-record format and whether the AV password is returned encrypted
+are not confirmed. It is a research helper, not a finished credentials tool.
 
 ```
-python3 tools/vtech_cloud_credentials_plus.py --email you@example.com
+python3 tools/vtech_cloud_credentials_plus.py --region us --email you@example.com
 ```
 
-Instead it prints an **agent report**: the raw device data, your account record, and a freshly generated RSA
-**private** key, so a follow-up step (or an AI agent) can locate the UID / AV password and decrypt it if it
-is encrypted. Note it **registers a public key on your account** by default (the same thing the app does on
-each login); pass `--no-register` to leave the account untouched. Protocol and the open questions:
-`docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.
+It prints a **masked report** of the device list — field names, lengths and shapes only, no values — which
+is safe to paste when asking for help. `--reveal-secrets` additionally prints the raw device data and a
+generated RSA private key; **that output contains secrets and must not be shared.**
+
+- **Not yet tested against the live server.** The device identity values a non-app tool must send are not
+  known; it sends an empty token and a random id, which the server may reject.
+- **Two-factor every time, in testing.** The Plus cloud asked for an emailed code on each sign-in, even for
+  a device already trusted; whether an account with two-step verification turned off skips it is not known.
+- **`--register` changes your account.** Off by default. It uploads a key the way the app does, which
+  **overwrites the app's stored key**, so the app may be unable to use its cameras until its next sign-in —
+  on a live baby monitor with a signed-in handset, that can interrupt it. Use it only if a device field
+  looks encrypted and needs decrypting, and only on your own account.
+
+Protocol and the open questions: `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.

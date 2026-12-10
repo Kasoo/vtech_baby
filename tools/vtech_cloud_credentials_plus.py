@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
-"""Reach the device list on a VTech cloud account for the MyVTech Baby **Plus** family (RM5766V2).
+"""Inspect the device list on a VTech cloud account for the MyVTech Baby **Plus** family (RM5766V2).
 
-Unlike the Pro helper (vtech_cloud_credentials_pro.py), the Plus cloud flow is only partially mapped:
-the login, 2FA, token and device-list endpoints are known, but the shape of a populated device record —
-and whether the AV password is returned encrypted — has not been observed (protocol:
+Unlike the Pro helper (vtech_cloud_credentials_pro.py), the Plus cloud flow is only partly mapped: the
+login, 2FA, token and device-list endpoints are known, but the shape of a populated device record — and
+whether the AV password is returned encrypted — is not confirmed (protocol:
 docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md). So this tool does **not** print finished
-credentials. It logs in, registers a freshly generated RSA public key the way the app does, fetches the
-device list, and prints an **agent report**: the raw device payload, the account record, and the matching
-RSA **private** key, so a follow-up step (or an AI agent) can locate the UID / AV password and, if the
-record is encrypted, decrypt it with the private key.
+credentials. It signs in, completes the emailed 2FA, fetches the device list, and prints a **masked
+report**: field paths, types, lengths, and the A/a/9 shape of every value — safe to paste for inspection,
+with no credential values in it.
 
-    python3 vtech_cloud_credentials_plus.py [--region eu] [--email EMAIL] [--no-register] [--trace]
+    python3 vtech_cloud_credentials_plus.py --region us [--email EMAIL] [--register] [--reveal-secrets]
 
-Python 3.10 or later, standard library only. Nothing is written to disk. The account password is read from
-VTECH_PASSWORD or prompted for; it is never a command-line argument. The emailed 2FA code is read from
-VTECH_CODE or prompted for — the Plus cloud asks for it on every sign-in.
+NOT YET TESTED against the live server. The sign-in `token` and `x-mobile-notification-id` a non-app client
+must send are unknown; this tool sends an empty token and a random id, which the server may reject.
 
-Side effect: registering a public key (--register, the default) MUTATES the account's stored key, the same
-PUT the app issues on each login. Run it only against your own account. Pass --no-register to skip it (then
-any encrypted device fields will be bound to the app's key, not ours, and won't be decryptable here).
+Python 3.10 or later, standard library only. The account password is read from VTECH_PASSWORD or prompted
+for; it is never a command-line argument. The emailed 2FA code is read from VTECH_CODE or prompted for.
 
-Environment: VTECH_EMAIL, VTECH_PASSWORD, VTECH_CODE, VTECH_REGION, VTECH_NOTIFICATION_ID (the per-install
-x-mobile-notification-id; a random one is used if unset), VTECH_DEVICE_TOKEN (the sign-in `token` field).
+`--register` (off by default) generates an RSA keypair and PUTs its public key — the same call the app
+makes. It CHANGES the account's stored key, and the app may then be unable to decrypt device secrets until
+its next sign-in, so only use it if a device field looks encrypted, and only on your own account.
+`--reveal-secrets` additionally prints the raw device list and the generated RSA private key; that output
+contains secrets and must not be shared.
+
+Environment: VTECH_EMAIL, VTECH_PASSWORD, VTECH_CODE, VTECH_REGION, VTECH_NOTIFICATION_ID, VTECH_DEVICE_TOKEN.
 """
 from __future__ import annotations
 
@@ -55,6 +57,35 @@ class CloudError(Exception):
 
 def api_base(region: str) -> str:
     return f"https://vtbm01-{region}-api.vtech.com"
+
+
+# ── Masking (same A/a/9 shape as vtech_lan/report.py) ─────────────────────────
+def mask_str(s: str) -> str:
+    """A field's shape: upper-case letters as A, lower-case as a, digits as 9, other printable kept;
+    any non-printable byte -> length only."""
+    b = s.encode("utf-8", "surrogatepass")
+    if not all(0x20 <= c <= 0x7E for c in b):
+        return f"<{len(b)} bytes binary>"
+    return "".join("A" if 65 <= c <= 90 else "a" if 97 <= c <= 122 else "9" if 48 <= c <= 57 else chr(c)
+                   for c in b)
+
+
+def masked(obj: Any) -> Any:
+    """A structure-preserving, value-free view: every scalar replaced by its type/length/shape."""
+    if isinstance(obj, dict):
+        return {k: masked(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [masked(x) for x in obj]
+    if isinstance(obj, bool):
+        return "bool"
+    if isinstance(obj, int):
+        return f"int[{len(str(abs(obj)))}d]"
+    if isinstance(obj, float):
+        return "float"
+    if obj is None:
+        return "null"
+    s = str(obj)
+    return f"str[{len(s)}]:{mask_str(s)}"
 
 
 # ── Minimal RSA-2048 keygen + DER/PEM (standard library only) ─────────────────
@@ -142,21 +173,19 @@ def _pem(label: str, der: bytes) -> str:
 
 
 def public_key_pem(k: dict[str, int]) -> str:
-    """SubjectPublicKeyInfo PEM — the form the app PUTs to /account/key/pass."""
     rsa_pub = _seq(_int(k["n"]), _int(k["e"]))
-    spki = _seq(_RSA_ALG, _tlv(0x03, b"\x00" + rsa_pub))           # BIT STRING
+    spki = _seq(_RSA_ALG, _tlv(0x03, b"\x00" + rsa_pub))           # SPKI BIT STRING
     return _pem("PUBLIC KEY", spki)
 
 
 def private_key_pem(k: dict[str, int]) -> str:
-    """PKCS#8 PEM — so an agent can load the private key in any library."""
     rsa_priv = _seq(_int(0), _int(k["n"]), _int(k["e"]), _int(k["d"]), _int(k["p"]),
                     _int(k["q"]), _int(k["dp"]), _int(k["dq"]), _int(k["qinv"]))
-    pkcs8 = _seq(_int(0), _RSA_ALG, _tlv(0x04, rsa_priv))          # OCTET STRING
+    pkcs8 = _seq(_int(0), _RSA_ALG, _tlv(0x04, rsa_priv))          # PKCS#8 OCTET STRING
     return _pem("PRIVATE KEY", pkcs8)
 
 
-# ── HTTP (cookie jar: the 2FA challenge is carried by the WAF session cookie) ──
+# ── HTTP (cookie jar: the 2FA challenge is carried by the session cookie) ─────
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
 
 
@@ -184,18 +213,6 @@ def make_transport() -> Transport:
     return transport
 
 
-_SECRET_KEYS = {"password", "access_token", "refresh_token", "token", "verification_code",
-                "public_key", "authorization"}
-
-
-def _redact(o: Any) -> Any:
-    if isinstance(o, dict):
-        return {k: "<redacted>" if k.lower() in _SECRET_KEYS else _redact(v) for k, v in o.items()}
-    if isinstance(o, list):
-        return [_redact(x) for x in o]
-    return o
-
-
 class Client:
     def __init__(self, base: str, notification_id: str, model: str,
                  transport: Transport | None = None, trace: Callable[[str], None] | None = None):
@@ -219,8 +236,8 @@ class Client:
         if body is not None:
             data = json.dumps(body).encode()
             h["Content-Type"] = "application/json; charset=utf-8"
-        if self._trace:
-            self._trace(f">>> {method} {path} {json.dumps(_redact(body)) if body is not None else ''}")
+        if self._trace:   # mask every value — response field names are unknown, so key-based redaction leaks
+            self._trace(f">>> {method} {path} {json.dumps(masked(body)) if body is not None else ''}")
         status, raw = self._transport(method, url, h, data)
         try:
             out = json.loads(raw) if raw.strip() else {}
@@ -229,7 +246,7 @@ class Client:
         if not isinstance(out, dict):
             out = {"_value": out}
         if self._trace:
-            self._trace(f"<<< HTTP {status} {json.dumps(_redact(out))[:1000]}")
+            self._trace(f"<<< HTTP {status} {json.dumps(masked(out))[:1000]}")
         if status not in ok:
             raise CloudError(f"{step} failed: HTTP {status} {_message(out)}".rstrip())
         return status, out
@@ -242,6 +259,12 @@ def _message(body: dict[str, Any]) -> str:
     return ""
 
 
+def _require_success(step: str, body: dict[str, Any]) -> None:
+    """Many endpoints return HTTP 200 with {"success": false}; treat that as a failure."""
+    if body.get("success") is False:
+        raise CloudError(f"{step} returned success=false {_message(body)}".rstrip())
+
+
 # ── The flow (06-cloud-credentials-plus.md, "The login + fetch sequence") ─────
 def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: str,
              notification_id: str, device_token: str, register: bool,
@@ -252,20 +275,17 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
     _, signin = client.call("sign-in", "POST", "/api/v1/account/signin",
                             {"token": device_token, "email": email, "password": password},
                             ok=(200, 400, 401, 403))
-    if not signin.get("success"):
-        raise CloudError(f"sign-in refused, wrong password? {_message(signin)}".rstrip())
+    _require_success("sign-in", signin)
 
     # 2. verify the emailed code (carried on the same cookie jar)
     if signin.get("verification_email_require"):
-        say("VTech has emailed a verification code to the account. The Plus cloud asks for it every sign-in.")
+        say("A verification code was emailed to the account; the Plus cloud asked for it on this sign-in.")
         code = ask_code().strip()
         if not code:
             raise CloudError("no verification code given")
         _, verify = client.call("verify", "POST", "/api/v1/account/verify/account-signin",
                                 {"verification_code": code}, ok=(200, 400))
-        if not verify.get("success"):
-            raise CloudError(f"verification refused: {_message(verify)}".rstrip())
-        say("Verified.")
+        _require_success("verify", verify)
 
     # 3. bearer token
     _, tok = client.call("token", "GET", "/api/v1/oauth/token")
@@ -274,64 +294,70 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
         raise CloudError("no access token returned")
     client.set_bearer(bearer)
 
-    # 4. register our RSA public key (the app does this before fetching devices)
-    key = generate_rsa()
+    # 4. (opt-in) register our RSA public key — only if asked, as it overwrites the account's stored key
+    key = None
     if register:
-        client.call("key registration", "PUT", "/api/v1/account/key/pass",
-                    {"token": device_token, "public_key": public_key_pem(key).strip()})
-        say("Registered a freshly generated RSA public key on the account (mutates the account's stored key).")
-    else:
-        say("Skipping key registration (--no-register): encrypted device fields will not be decryptable here.")
+        key = generate_rsa()
+        _, reg = client.call("key registration", "PUT", "/api/v1/account/key/pass",
+                             {"token": device_token, "public_key": public_key_pem(key).strip()})
+        _require_success("key registration", reg)
+        say("Registered a generated RSA public key on the account (the app's stored key was overwritten).")
 
-    # 5. account record + device list (raw; schema unknown)
-    _, account = client.call("account", "GET", "/api/v1/account", ok=(200, 404))
-    _, devices = client.call("device list", "GET", "/api/v1/account/device/", ok=(200, 404))
-
-    return {"bearer_token": bearer, "rsa_key": key, "registered_public_key": register,
-            "account": account, "devices": devices}
+    # 5. device list (raw; schema not confirmed)
+    _, devices = client.call("device list", "GET", "/api/v1/account/device/")
+    return {"registered": register, "rsa_key": key, "devices": devices}
 
 
-# ── Agent report ──────────────────────────────────────────────────────────────
-def agent_report(flow: dict[str, Any]) -> dict[str, Any]:
-    key = flow["rsa_key"]
-    devices = flow["devices"].get("devices") if isinstance(flow["devices"], dict) else flow["devices"]
+# ── Reports ───────────────────────────────────────────────────────────────────
+_NEXT_STEPS = [
+    "If the masked device list is empty, no cameras are paired on the account; pair one and re-run.",
+    "Identify which masked field is the 20-char UID (letters+digits), which is the 'admin' account, and "
+    "which is the AV password.",
+    "If a candidate AV-password field is a long base64/binary shape rather than ~8 printable characters, it "
+    "is probably encrypted; re-run with --register --reveal-secrets to obtain an RSA private key, then "
+    "base64-decode and RSA-decrypt it (try OAEP SHA-1, OAEP SHA-256, then PKCS#1 v1.5).",
+    "Once the AV password is known, authKey = derive_authkey(av_password) (vtech_cloud_credentials_pro.py / "
+    "05-provisioning.md); whether that holds for the Plus family is not confirmed.",
+    "Report field NAMES, lengths, masked shapes, and which decryption scheme worked — never the credential "
+    "values themselves.",
+]
+
+
+def masked_report(flow: dict[str, Any]) -> dict[str, Any]:
+    """Safe to paste: structure of the device list by shape only, no values, no secrets."""
     return {
-        "status": "reached-device-list",
+        "status": "device-list-fetched",
         "protocol": "docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md",
-        "spec_confidence": "login/2FA/token/key/device endpoints observed; device-record shape and "
-                           "AV-password encryption UNKNOWN",
-        "devices_raw": devices,
-        "account_raw": flow["account"],
-        "rsa_private_key_pkcs8_pem": private_key_pem(key),
-        "rsa_public_key_spki_pem": public_key_pem(key),
-        "rsa_public_key_registered": flow["registered_public_key"],
-        "bearer_token": flow["bearer_token"],
-        "next_steps_for_agent": [
-            "If devices_raw is empty, the account has no paired cameras; pair one in the app and re-run.",
-            "Locate each camera's UID (20 chars), AV account ('admin'), and AV password in a device entry.",
-            "If a field looks base64/binary rather than a plain 8-char password, it is probably RSA-encrypted "
-            "to the registered key: base64-decode it and RSA-decrypt with rsa_private_key_pkcs8_pem. Try "
-            "OAEP (SHA-1 and SHA-256) first, then PKCS#1 v1.5.",
-            "Once the plaintext AV password is known, authKey = derive_authkey(av_password) from "
-            "vtech_cloud_credentials_pro.py / 05-provisioning.md (UNVERIFIED for the Plus family).",
-            "Report the resolved {uid, account, av_password} and which decryption scheme worked, so the "
-            "spec's [unknown] items can be closed.",
-        ],
-        "warnings": [
-            "rsa_private_key_pkcs8_pem and bearer_token are secrets; do not share externally.",
-            "rsa_public_key_registered=true means the account's stored key was overwritten; the official "
-            "app re-registers its own on next login.",
-        ],
+        "note": "login flow only; device-record format and AV-password encryption are not confirmed. "
+                "This report is masked (A/a/9 shapes, no values) and safe to share. Pass --reveal-secrets "
+                "for the raw data and a private key, which are NOT safe to share.",
+        "public_key_registered": flow["registered"],
+        "device_list_response_masked": masked(flow["devices"]),
+        "next_steps_for_agent": _NEXT_STEPS,
     }
 
 
+def secret_report(flow: dict[str, Any]) -> dict[str, Any]:
+    """Raw device list + the generated private key. Contains secrets; do not share."""
+    out: dict[str, Any] = {"device_list_response_raw": flow["devices"]}
+    if flow["rsa_key"] is not None:
+        out["rsa_private_key_pkcs8_pem"] = private_key_pem(flow["rsa_key"])
+        out["rsa_public_key_spki_pem"] = public_key_pem(flow["rsa_key"])
+    return out
+
+
 def main(argv: Sequence[str] | None = None, transport: Transport | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Reach the device list on a MyVTech Baby Plus cloud account "
-                                             "and emit an agent report (login flow only; creds not finished).")
-    ap.add_argument("--region", default=os.environ.get("VTECH_REGION", "eu"), help="account region shard (default: eu)")
+    ap = argparse.ArgumentParser(description="Inspect the device list on a MyVTech Baby Plus cloud account "
+                                             "(login flow only; credentials are not finished).")
+    ap.add_argument("--region", default=os.environ.get("VTECH_REGION"),
+                    help="account region shard, e.g. eu or us (no default; prompted if unset)")
     ap.add_argument("--email", help="account email (default: $VTECH_EMAIL, else prompted)")
-    ap.add_argument("--no-register", action="store_true", help="do not PUT a public key (leaves the account unchanged)")
-    ap.add_argument("--trace", action="store_true", help="show each request and response, secrets redacted")
+    ap.add_argument("--register", action="store_true",
+                    help="PUT a generated public key (CHANGES the account; needed only to decrypt an "
+                         "encrypted device field)")
+    ap.add_argument("--reveal-secrets", action="store_true",
+                    help="also print the raw device list and the RSA private key (NOT safe to share)")
+    ap.add_argument("--trace", action="store_true", help="show each request and response, every value masked")
     a = ap.parse_args(argv)
 
     def ask(prompt: str, secret: bool = False) -> str:
@@ -346,22 +372,29 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
         print(msg, file=sys.stderr)
 
     try:
+        region = (a.region or ask("Account region (eu, us, ...): ")).strip()
+        if not region:
+            raise CloudError("a region is required (e.g. --region us)")
         email = (a.email or os.environ.get("VTECH_EMAIL") or ask("VTech account email: ")).strip()
         password = os.environ.get("VTECH_PASSWORD") or ask("Password: ", secret=True)
         notification_id = os.environ.get("VTECH_NOTIFICATION_ID") or secrets.token_hex(8)
         device_token = os.environ.get("VTECH_DEVICE_TOKEN", "")
-        client = Client(api_base(a.region), notification_id, DEVICE_MODEL, transport,
+        client = Client(api_base(region), notification_id, DEVICE_MODEL, transport,
                         trace=say if a.trace else None)
         flow = run_flow(email, password,
                         lambda: os.environ.get("VTECH_CODE") or ask("Verification code from the email: "),
-                        region=a.region, notification_id=notification_id, device_token=device_token,
-                        register=not a.no_register, client=client, say=say)
+                        region=region, notification_id=notification_id, device_token=device_token,
+                        register=a.register, client=client, say=say)
     except CloudError as err:
         say(f"error: {err}")
         return 1
     except (KeyboardInterrupt, EOFError):
         return 130
-    print(json.dumps(agent_report(flow), indent=2))
+
+    print(json.dumps(masked_report(flow), indent=2))
+    if a.reveal_secrets:
+        say("--- below contains secrets; do not share ---")
+        print(json.dumps(secret_report(flow), indent=2))
     return 0
 
 
