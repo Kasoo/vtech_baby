@@ -16,13 +16,21 @@ You get one device per camera with:
 - the night-light (red, orange or yellow) and the status LED;
 - night vision, resolution, motion sensitivity, sound detection, notification interval and lullaby timer;
 - a speaker for the camera's lullabies, its volume, and text-to-speech or other media;
-- a hold-to-talk dashboard card, to talk live through the camera.
+- a hold-to-talk dashboard card, to talk live through the camera;
+- pan and tilt buttons, on the RM5764 family (on other models they are added disabled: enable them to try).
 
 ![The camera's device page in Home Assistant](https://raw.githubusercontent.com/Kasoo/vtech_baby/refs/heads/main/images/device.png)
 
-**NOTE: Only the RM5754HD has been tested.** VTech sells many baby monitors. Although most are likely
-built on the same platform, other models are likely to require different communication opcodes or
-encryption secrets, and may not work at all, or only partly.
+## Known supported devices
+
+| Model | Status |
+|---|---|
+| RM5754HD | **Designed for**: the integration is developed and tested on it. |
+| RM5764V2 | **Reported working** by a user, including pan and tilt. |
+
+**NOTE: Only the RM5754HD has been tested by the author.** VTech sells many baby monitors. Although most
+are likely built on the same platform, other models are likely to require different communication opcodes
+or encryption secrets, and may not work at all, or only partly.
 
 When you add a camera, the integration detects its model, and warns you if it's an untested model
 before you choose whether to add it anyway.

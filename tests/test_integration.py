@@ -1653,3 +1653,40 @@ async def test_pairing_mode_is_logged_once_per_episode(hass: HomeAssistant, fake
     await wait_until(lambda: entry.runtime_data.failures >= 3)
     assert caplog.text.count("the camera is in pairing mode; waiting") == 1
     await unload(hass, entry)
+
+
+# ── Pan and tilt (button.py) ──────────────────────────────────────────────────
+MOVE_BUTTONS = {"pan_left": 3, "pan_right": 6, "tilt_up": 1, "tilt_down": 2}
+
+
+async def test_movement_buttons_move_one_step_then_stop(hass: HomeAssistant, fake):
+    from custom_components.vtech_baby import button
+    fake.camera.model = b"RM5764V2"
+    entry = await setup_entry(hass)
+    with patch.object(button, "MOVE_STEP_S", 0.01):
+        for key, control in MOVE_BUTTONS.items():
+            fake.camera.moves.clear()
+            await call(hass, "button", "press", f"button.{P}_{key}")
+            assert fake.camera.moves == [(control, 4), (0, 0)]
+    await unload(hass, entry)
+
+
+async def test_movement_buttons_are_disabled_on_a_model_not_known_to_move(hass: HomeAssistant, fake):
+    from homeassistant.helpers import entity_registry as er
+    entry = await setup_entry(hass)
+    reg = er.async_get(hass)
+    for key in MOVE_BUTTONS:
+        entity_id = reg.async_get_entity_id("button", DOMAIN, f"{UID}_{key}")
+        assert reg.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entity_id) is None
+    assert fake.camera.moves == []
+    await unload(hass, entry)
+
+
+@pytest.mark.parametrize(("model", "moves"), [
+    ("RM5764", True), ("RM5764V2", True), (" rm5764hd ", True),
+    ("RM5754", False), ("RM576", False), ("", False), (None, False),
+])
+def test_movement_models_match_the_rm5764_family(model, moves):
+    from custom_components.vtech_baby import button
+    assert button.moves(model) is moves

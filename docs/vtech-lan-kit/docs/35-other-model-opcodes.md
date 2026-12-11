@@ -20,7 +20,10 @@ Conventions as in `30-opcode-reference.md`: little-endian, `@N` byte offsets, `w
 integer. Reply opcodes are listed explicitly in each row. The "AMB" opcodes carry the high bit set and
 are written here as unsigned 32-bit hex.
 
-## Motorised pan/tilt/zoom (suspected models: RM5764HD, VM901C — not confirmed)
+## Motorised pan/tilt/zoom (RM5764 family; VM901C suspected)
+
+Directional moves with `0x1001` are confirmed on the RM5764V2 and characterised in
+`30-opcode-reference.md` ("Pan / tilt"); the rest of this section is untested.
 
 Standard ThroughTek PTZ. One command opcode carries a direction/action code plus a speed:
 
