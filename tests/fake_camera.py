@@ -47,6 +47,7 @@ class FakeCamera:
         self.model = b"RM5754"
         self.firmware = bytes([9, 5, 2, 4])  # 4.2.5.9, least significant first
         self.on_activate = None              # called on the switch to enhanced security (0x7ef)
+        self.moves: list[tuple[int, int]] = []   # 0x1001 (control, speed), in the order received
         self.silent: set[int] = set()        # request opcodes to ignore (no reply)
         self.fail_acks: set[int] = set()     # request opcodes to ack as failed
         self.event_pages: list[bytes] = []
@@ -145,6 +146,8 @@ class FakeCamera:
             self.audio_on = True
         elif code == 0x301:
             self.audio_on = False
+        elif code == 0x1001:
+            self.moves.append((p[0], p[1]))
         elif code == 0x350:
             self.speaker_ch = w(0)
         elif code == 0x351:
