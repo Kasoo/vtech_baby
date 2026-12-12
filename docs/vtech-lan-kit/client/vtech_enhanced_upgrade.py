@@ -406,6 +406,8 @@ def main():
     ap.add_argument("--account", default=os.environ.get("VTECH_ACCOUNT", "admin"))
     ap.add_argument("--qr", help="derive UID + AV password from a pairing QR")
     ap.add_argument("--libdir", default=os.environ.get("VTECH_LIBDIR"), help="SDK library dir (or VTECH_LIBDIR)")
+    ap.add_argument("--reveal-secrets", action="store_true",
+                    help="print UID / AV password / authKey in clear (default: masked A/a/9 shapes)")
     a = ap.parse_args()
     if not a.libdir:
         ap.error("set VTECH_LIBDIR or pass --libdir (the patched SDK .so set; ../docs/00-prerequisites.md)")
@@ -413,8 +415,9 @@ def main():
 
     authkey = vp.derive_authkey(a.pwd)             # enhanced connect key derived from K (05-provisioning.md)
     uid = a.uid.encode()
-    print(f"UID(masked)={mask(a.uid)}  account={a.account}  K(masked)={mask(a.pwd)}  "
-          f"authKey(masked)={mask(authkey)}")
+    show = (lambda s: s) if a.reveal_secrets else mask
+    tag = "" if a.reveal_secrets else "(masked)"
+    print(f"UID{tag}={show(a.uid)}  account={a.account}  K{tag}={show(a.pwd)}  authKey{tag}={show(authkey)}")
 
     t = init_sdk(a.libdir)
     facts = probe(t, uid, a.pwd.encode(), a.account.encode())
