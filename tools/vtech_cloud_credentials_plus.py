@@ -1,31 +1,34 @@
 #!/usr/bin/env python3
-"""Inspect the device list on a VTech cloud account for the MyVTech Baby **Plus** family (RM5766V2).
+"""Fetch the device list from a VTech cloud account for the MyVTech Baby **Plus** family (RM5766V2).
 
-Unlike the Pro helper (vtech_cloud_credentials_pro.py), the Plus cloud flow is only partly mapped: the
-login, 2FA, token and device-list endpoints are known, but the shape of a populated device record — and
-whether the AV password is returned encrypted — is not confirmed (protocol:
-docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md). So this tool does **not** print finished
-credentials. It signs in, completes the emailed 2FA, fetches the device list, and prints a **masked
-report**: field paths, types, lengths, and the A/a/9 shape of every value — safe to paste for inspection,
-with no credential values in it.
+Unlike the Pro helper (vtech_cloud_credentials_pro.py), the Plus cloud uses a different `vtbm01` backend.
+The full authenticated flow is implemented: sign-in, emailed 2FA (when the account asks for it), register a
+freshly generated RSA public key, and then **sign every request** with `x-request-signature` to reach
+`GET /api/v1/oauth/token` and the device list (protocol:
+docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md).
 
-    python3 vtech_cloud_credentials_plus.py --region us [--email EMAIL] [--register] [--reveal-secrets]
+What is NOT yet confirmed is only the **shape of a populated device record** — whether the AV password is
+returned in clear or encrypted — because confirming it needs an account with a camera currently paired. So
+the tool prints a **masked report**: recursive field names, types, lengths, and the A/a/9 shape of every
+value — safe to paste for inspection, with no credential values in it. `--reveal-secrets` adds the raw
+device list and the generated RSA private key, for actually locating/decrypting the credentials.
 
-Against the live server it gets through sign-in and 2FA (a random 6-char `token` and a stable self-chosen
-`x-mobile-notification-id` are accepted), then STOPS at `GET /api/v1/oauth/token` with
-`401 "signature not found"`: every request after sign-in must carry an `x-request-signature` (an RSA
-signature over the request, verified against a key registered at `/account/key/pass`). This tool does not
-sign requests yet, so it cannot reach the device list. See `06-cloud-credentials-plus.md`.
+    python3 vtech_cloud_credentials_plus.py --region eu [--email EMAIL] [--no-register] [--reveal-secrets]
+
+Request signing (protocol: docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md): the signed value is a
+canonical JSON of the request — keys sorted recursively, compact separators, a fixed five-key `header`
+subset — hashed SHA-256 and signed RSA-2048 PKCS#1 v1.5, base64 into `x-request-signature`. No secret
+pepper; it verifies against the key registered for this `x-mobile-notification-id`.
 
 Python 3.10 or later, standard library only. The account password is read from VTECH_PASSWORD or prompted
 for; it is never a command-line argument. The emailed 2FA code is read from VTECH_CODE or prompted for.
 
-`--register` (off by default, and only allowed with `--reveal-secrets`) generates an RSA keypair and PUTs
-its public key — the same call the app makes. It CHANGES the account's stored key, and the app may then be
-unable to decrypt device secrets until it registers its own key again — whether and when it does that is not
-known. Use it only if a device field looks encrypted, and only on your own account. `--reveal-secrets`
-additionally prints the raw device list and the generated RSA private key; that output contains secrets and
-must not be shared.
+By default the tool registers a generated RSA public key (`PUT /api/v1/account/key/pass`) so it can sign.
+The key is stored **per `x-mobile-notification-id`**, and this tool uses its own stable id (distinct from
+the app's), so registering writes only this client's key — it does NOT change the app's key or disturb a
+signed-in handset. Pass `--no-register` to skip it (sign-in + 2FA only; the tool then stops before
+oauth/token, which only answers a signed request). `--reveal-secrets` additionally prints the raw device
+list and the generated RSA private key; that output contains secrets and must not be shared.
 
 Environment: VTECH_EMAIL, VTECH_PASSWORD, VTECH_CODE, VTECH_REGION, VTECH_NOTIFICATION_ID, VTECH_DEVICE_TOKEN.
 """
@@ -59,12 +62,12 @@ MERCHANT_ID = "VTBM01"
 DEVICE_MODEL = "creds-helper"
 TIMEOUT_S = 30
 
-# The observed x-mobile-notification-id is 16 hex chars (8 bytes). Like the Pro helper's device id, keep it
+# The x-mobile-notification-id is 16 hex chars (8 bytes). Like the Pro helper's device id, keep it
 # stable per computer+account (an HMAC keyed by the machine id) so repeat runs reuse one trusted-device
 # entry instead of adding a new one each time.
 _MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 _DEVICE_SALT = b"vtech-baby-plus-creds-helper/v1"
-# The observed `token` field is a short (6-char) mixed-case alphanumeric value; what it encodes and whether
+# The `token` field is a short (6-char) mixed-case alphanumeric value; what it encodes and whether
 # the server validates it are not known. A random value of the same shape is our best guess.
 _TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 _TOKEN_LEN = 6
@@ -264,6 +267,38 @@ def private_key_pem(k: dict[str, int]) -> str:
     return _pem("PRIVATE KEY", pkcs8)
 
 
+# ── Request signing (x-request-signature) ─────────────────────────────────────
+# The signed value is a canonical JSON of the request — keys sorted recursively, compact separators, a fixed
+# 5-key header subset — hashed SHA-256 and signed RSA-2048 PKCS#1 v1.5, base64'd into the x-request-signature
+# header. There is no secret pepper; the signature verifies against the key registered for this
+# x-mobile-notification-id.
+# Protocol: docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md.
+_SHA256_DIGESTINFO = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+def canonical_signing_string(method: str, host: str, path: str, header: dict[str, str],
+                             body: Any | None) -> str:
+    """The exact byte string the Plus cloud signs for one request."""
+    obj: dict[str, Any] = {"endpoint": path, "header": header, "host": host, "method": method}
+    if body is not None:
+        obj["body"] = body
+    # ensure_ascii=False so non-ASCII stays raw UTF-8 (not \u-escaped); the server rebuilds the same bytes
+    # from the request, so an escaped body would fail to verify.
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def sign_request(key: dict[str, int], message: bytes) -> str:
+    """RSA-2048 PKCS#1 v1.5 signature over SHA-256(message), base64 — the x-request-signature value."""
+    digest_info = _SHA256_DIGESTINFO + hashlib.sha256(message).digest()
+    k = (key["n"].bit_length() + 7) // 8
+    em = b"\x00\x01" + b"\xff" * (k - len(digest_info) - 3) + b"\x00" + digest_info
+    m = int.from_bytes(em, "big")
+    # sign via CRT (we hold p, q, dp, dq, qinv)
+    m1, m2 = pow(m, key["dp"], key["p"]), pow(m, key["dq"], key["q"])
+    sig = (m2 + ((key["qinv"] * (m1 - m2)) % key["p"]) * key["q"])
+    return base64.b64encode(sig.to_bytes(k, "big")).decode()
+
+
 # ── HTTP (cookie jar: the 2FA challenge is carried by the session cookie) ─────
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
 
@@ -300,21 +335,35 @@ class Client:
                          "x-merchant-id": MERCHANT_ID, "x-mobile-os": f"Android,{model}",
                          "x-mobile-notification-id": notification_id}
         self._bearer: str | None = None
+        self._rsa: dict[str, int] | None = None   # once set, every request carries an x-request-signature
 
     def set_bearer(self, token: str) -> None:
         self._bearer = token
+
+    def set_rsa_key(self, key: dict[str, int]) -> None:
+        self._rsa = key
 
     def call(self, step: str, method: str, path: str, body: dict[str, Any] | None = None,
              ok: tuple[int, ...] = (200,)) -> tuple[int, dict[str, Any]]:
         url = self._base + path
         h = dict(self._headers)
         h["x-request-timestamp"] = str(int(time.time() * 1000))
+        # Content-Type is part of the signed header subset, so it is sent on every request (even bodyless
+        # GETs) — the server rebuilds the same canonical string from the request to verify the signature.
+        h["Content-Type"] = "application/json; charset=utf-8"
         if self._bearer:
             h["authorization"] = f"Bearer {self._bearer}"
-        data = None
-        if body is not None:
-            data = json.dumps(body).encode()
-            h["Content-Type"] = "application/json; charset=utf-8"
+        data = json.dumps(body).encode() if body is not None else None
+        if self._rsa is not None:
+            signed_header = {
+                "content-type": h["Content-Type"],
+                "x-merchant-id": h["x-merchant-id"],
+                "x-mobile-notification-id": h["x-mobile-notification-id"],
+                "x-mobile-os": h["x-mobile-os"],
+                "x-request-timestamp": h["x-request-timestamp"],
+            }
+            message = canonical_signing_string(method, self._base, path, signed_header, body)
+            h["x-request-signature"] = sign_request(self._rsa, message.encode())
         if self._trace:   # mask every value — response field names are unknown, so key-based redaction leaks
             self._trace(f">>> {method} {path} {json.dumps(masked(body)) if body is not None else ''}")
         status, raw = self._transport(method, url, h, data)
@@ -369,31 +418,39 @@ def run_flow(email: str, password: str, ask_code: Callable[[], str], *, region: 
                                      {"verification_code": code}, ok=(200, 400))
         _require("verify (wrong or expired code?)", status, verify)
 
-    # 3. bearer token. Every request from here on must carry an x-request-signature (an RSA signature over
-    #    the request, verified against a key registered at /account/key/pass). This tool does not sign
-    #    requests, so the server refuses with 401 "signature not found" — sign-in and 2FA worked, but the
-    #    flow stops here until request signing is implemented (see 06-cloud-credentials-plus.md).
+    # 3. register a freshly minted RSA public key. Every request from oauth/token (step 4) on must carry an
+    #    x-request-signature (RSA-2048 PKCS#1 v1.5 over SHA-256 of a canonical JSON of the request;
+    #    06-cloud-credentials-plus.md), verified against this key. The key is stored in `out`
+    #    before the PUT so a later failure doesn't lose it. Keys are per-notification-id, so this writes only
+    #    this client's own device key and does not affect the app's.
+    if register:
+        out["rsa_key"] = generate_rsa()
+        status, reg = client.call("key registration", "PUT", "/api/v1/account/key/pass",
+                                  {"token": device_token, "public_key": public_key_pem(out["rsa_key"]).strip()},
+                                  ok=(200, 400, 401))
+        _require("key registration", status, reg)
+        out["registered"] = True
+        client.set_rsa_key(out["rsa_key"])   # sign every request from here on
+        say("Registered a generated RSA public key for this client's own device id (the app's key is separate).")
+    else:
+        # oauth/token is the first signed request; without a registered key it can only 401. Stop here
+        # rather than march into a guaranteed failure that would look like a signing bug.
+        say("Sign-in and 2FA complete. --no-register was given, so no key was registered and requests are "
+            "not signed; stopping before oauth/token (which the server answers only to a signed request).")
+        return out
+
+    # 4. bearer token (signed). Without a registered key + valid signature the server answers
+    #    401 "signature not found"; sign-in and 2FA alone are not enough to get here.
     status, tok = client.call("oauth token", "GET", "/api/v1/oauth/token", ok=(200, 401))
     if status == 401:
-        raise CloudError(f"oauth token: HTTP 401 {_message(tok)} — requests after sign-in must carry an "
-                         "x-request-signature (RSA request signing) that this tool does not implement; "
-                         "sign-in and 2FA succeeded, so it stops here")
+        raise CloudError(f"oauth token: HTTP 401 {_message(tok)} — the request signature was not accepted "
+                         "(key registration or x-request-signature construction is wrong)")
     bearer = tok.get("access_token")
     if not isinstance(bearer, str) or not bearer:
         raise CloudError("no access token returned")
     client.set_bearer(bearer)
 
-    # 4. (opt-in) register our RSA public key — only if asked, as it overwrites the account's stored key.
-    #    The key is stored in `out` before the PUT, so a later failure doesn't lose it.
-    if register:
-        out["rsa_key"] = generate_rsa()
-        status, reg = client.call("key registration", "PUT", "/api/v1/account/key/pass",
-                                  {"token": device_token, "public_key": public_key_pem(out["rsa_key"]).strip()})
-        _require("key registration", status, reg)
-        out["registered"] = True
-        say("Registered a generated RSA public key on the account (the app's stored key was overwritten).")
-
-    # 5. device list (raw; schema not confirmed)
+    # 5. device list (signed; raw schema not confirmed)
     _, devices = client.call("device list", "GET", "/api/v1/account/device/")
     out["devices"] = devices
     return out
@@ -405,8 +462,9 @@ _NEXT_STEPS = [
     "Identify which masked field is the 20-char UID (letters+digits), which is the 'admin' account, and "
     "which is the AV password.",
     "If a candidate AV-password field is a long base64/binary shape rather than ~8 printable characters, it "
-    "is probably encrypted; re-run with --register --reveal-secrets to obtain an RSA private key, then "
-    "base64-decode and RSA-decrypt it (try OAEP SHA-1, OAEP SHA-256, then PKCS#1 v1.5).",
+    "is probably encrypted to the registered public key; re-run with --reveal-secrets to get the raw value "
+    "and the RSA private key, then base64-decode and RSA-decrypt it (try OAEP SHA-1, OAEP SHA-256, then "
+    "PKCS#1 v1.5).",
     "Once the AV password is known, authKey = derive_authkey(av_password) (vtech_cloud_credentials_pro.py / "
     "05-provisioning.md); whether that holds for the Plus family is not confirmed.",
     "Report field NAMES, lengths, masked shapes, and which decryption scheme worked — never the credential "
@@ -416,10 +474,20 @@ _NEXT_STEPS = [
 
 def masked_report(flow: dict[str, Any]) -> dict[str, Any]:
     """Safe to paste: structure of the device list by shape only, no values, no secrets."""
+    if "devices" not in flow:
+        # --no-register stops after 2FA, before oauth/token, so no device list is fetched.
+        return {
+            "status": "signed-in-no-register",
+            "protocol": "docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md",
+            "note": "sign-in and 2FA completed; --no-register was given, so no key was registered and the "
+                    "flow stopped before oauth/token. No device list was fetched.",
+            "public_key_registered": False,
+        }
     return {
         "status": "device-list-fetched",
         "protocol": "docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md",
-        "note": "login flow only; device-record format and AV-password encryption are not confirmed. "
+        "note": "authenticated flow complete (signed requests reach the device list); only the populated "
+                "device-record format and whether the AV password is encrypted are not yet confirmed. "
                 "This report is masked (A/a/9 shapes, no values) and safe to share. Pass --reveal-secrets "
                 "for the raw data and a private key, which are NOT safe to share.",
         "public_key_registered": flow.get("registered", False),
@@ -440,14 +508,16 @@ def secret_report(flow: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None, transport: Transport | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Inspect the device list on a MyVTech Baby Plus cloud account "
-                                             "(login flow only; credentials are not finished).")
+    ap = argparse.ArgumentParser(description="Fetch and report the device list from a MyVTech Baby Plus "
+                                             "cloud account (full signed login; device-record format still "
+                                             "being characterised, so output is a masked report).")
     ap.add_argument("--region", default=os.environ.get("VTECH_REGION"),
                     help="account region shard, e.g. eu or us (no default; prompted if unset)")
     ap.add_argument("--email", help="account email (default: $VTECH_EMAIL, else prompted)")
-    ap.add_argument("--register", action="store_true",
-                    help="PUT a generated public key (CHANGES the account; needed only to decrypt an "
-                         "encrypted device field)")
+    ap.add_argument("--no-register", action="store_false", dest="register",
+                    help="skip key registration and request signing (sign-in + 2FA only; stops before "
+                         "oauth/token, which only answers a signed request). By default a fresh key is "
+                         "registered so requests can be signed.")
     ap.add_argument("--reveal-secrets", action="store_true",
                     help="also print the raw device list and the RSA private key (NOT safe to share)")
     ap.add_argument("--trace", action="store_true", help="show each request and response, every value masked")
@@ -456,13 +526,10 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
     def say(msg: str) -> None:
         print(msg, file=sys.stderr)
 
-    # Refuse --register without --reveal-secrets BEFORE any network call: --register overwrites the account's
-    # key, and without --reveal-secrets the matching private key is discarded, so the user takes the risk for
-    # nothing.
-    if a.register and not a.reveal_secrets:
-        say("error: --register changes your account's stored key and is only allowed with --reveal-secrets, "
-            "otherwise the generated private key is thrown away and you gain nothing")
-        return 2
+    if a.register:
+        say("note: this registers a generated RSA public key for this client's own device id (not the app's) "
+            "so requests can be signed. Pass --no-register to skip it and stop after 2FA; pass "
+            "--reveal-secrets to keep the generated private key.")
 
     def ask(prompt: str, secret: bool = False) -> str:
         if not sys.stdin.isatty():
@@ -487,7 +554,7 @@ def main(argv: Sequence[str] | None = None, transport: Transport | None = None) 
                     "trusted-device entry per run). Set VTECH_NOTIFICATION_ID to a fixed 16-hex id to avoid this.")
                 secret = secrets.token_bytes(32)
             notification_id = device_notification_id(email, secret)
-        # The `token` field's meaning is unknown; a random value of the observed shape is a guess (override
+        # The `token` field's meaning is unknown; a random value of that shape is a guess (override
         # with VTECH_DEVICE_TOKEN if it turns out to be a specific/static value).
         device_token = os.environ.get("VTECH_DEVICE_TOKEN") or \
             "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(_TOKEN_LEN))

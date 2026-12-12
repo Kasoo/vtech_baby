@@ -45,7 +45,7 @@ def _run(responses, **kw):
     kw.setdefault("region", "us")
     kw.setdefault("notification_id", "nid")
     kw.setdefault("device_token", "")
-    kw.setdefault("register", False)
+    kw.setdefault("register", True)     # the realistic flow registers a key and signs; override per test
     flow = plus.run_flow("e@x.com", "pw", lambda: "123456", client=client, **kw)
     return flow, calls
 
@@ -58,11 +58,15 @@ def test_mask_shapes():
         "a": "str[3]:Aa9", "n": "int[2d]", "b": "bool", "z": "null"}
 
 
-def test_default_flow_does_not_register():
-    flow, calls = _run(_responses())
+def test_no_register_stops_before_oauth():
+    # --no-register does not register a key, so it must stop before oauth/token (the first signed request),
+    # rather than march into a guaranteed 401.
+    flow, calls = _run(_responses(), register=False)
     assert "/api/v1/account/key/pass" not in calls
-    assert calls[-1] == "/api/v1/account/device/"
+    assert "/api/v1/oauth/token" not in calls
+    assert calls[-1] == "/api/v1/account/verify/account-signin"
     assert flow["registered"] is False and flow["rsa_key"] is None
+    assert "devices" not in flow
 
 
 def test_masked_report_leaks_no_values():
@@ -73,7 +77,7 @@ def test_masked_report_leaks_no_values():
     assert "password_enc" in blob and "uuid" in blob
     for secret in ("QkFTRTY0", "ABCDEF1234567890GHIJ", "BEARERxyz"):
         assert secret not in blob
-    assert report["public_key_registered"] is False
+    assert report["public_key_registered"] is True
     assert report["device_list_response_masked"]["devices"][0]["uuid"] == "str[20]:AAAAAA9999999999AAAA"
 
 
@@ -91,7 +95,7 @@ def test_register_opt_in_and_valid_private_key():
 
 
 def test_secret_report_absent_without_register():
-    flow, _ = _run(_responses())
+    flow, _ = _run(_responses(), register=False)
     assert "rsa_private_key_pkcs8_pem" not in plus.secret_report(flow)
 
 
@@ -146,12 +150,55 @@ def test_masked_keys_do_not_collide():
     assert len(m) == 2 and "<key[4]:AAA9>" in m and "<key[4]:AAA9>#2" in m
 
 
-def test_register_requires_reveal_secrets(capsys):
+def test_default_main_registers_and_signs(monkeypatch):
+    # Registration + request signing is the default flow. The fake server does what the real one does: it
+    # takes the PEM from the key/pass body, then rebuilds the canonical string from each signed request's own
+    # method/host/path/headers/body and verifies x-request-signature against it — so any drift between
+    # Client.call's signed header subset and what is actually sent fails the test.
+    import base64
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    monkeypatch.setenv("VTECH_PASSWORD", "pw")
+    monkeypatch.setenv("VTECH_CODE", "123456")
+    _SIGNED_KEYS = ("content-type", "x-merchant-id", "x-mobile-notification-id", "x-mobile-os",
+                    "x-request-timestamp")
+    state = {"pub": None, "verified": []}
+    base = _responses()
+
+    def transport(method, url, headers, body):
+        path = url.split("vtech.com")[1]
+        if path == "/api/v1/account/key/pass":
+            state["pub"] = serialization.load_pem_public_key(json.loads(body)["public_key"].encode())
+        sig = headers.get("x-request-signature")
+        if sig:
+            assert state["pub"] is not None, "signed request before key registration"
+            signed_header = {k.lower(): v for k, v in headers.items() if k.lower() in _SIGNED_KEYS}
+            parsed = json.loads(body) if body else None
+            canonical = plus.canonical_signing_string(method, url[:-len(path)], path, signed_header, parsed)
+            state["pub"].verify(base64.b64decode(sig), canonical.encode(),
+                                padding.PKCS1v15(), hashes.SHA256())   # raises if the signature is wrong
+            state["verified"].append(path)
+        status, data = base.get(path, (404, {}))
+        return status, json.dumps(data).encode()
+
+    rc = plus.main(["--region", "us", "--email", "e@x.com"], transport=transport)
+    assert rc == 0
+    assert "/api/v1/oauth/token" in state["verified"]      # first signed request, verified against our key
+    assert "/api/v1/account/device/" in state["verified"]
+
+
+def test_no_register_skips_signing(monkeypatch, capsys):
+    monkeypatch.setenv("VTECH_PASSWORD", "pw")
+    monkeypatch.setenv("VTECH_CODE", "123456")
     transport, calls = _fake(_responses())
-    rc = plus.main(["--region", "us", "--email", "e@x.com", "--register"], transport=transport)
-    assert rc == 2
-    assert "reveal-secrets" in capsys.readouterr().err
-    assert calls == []            # refused before any network call
+    rc = plus.main(["--region", "us", "--email", "e@x.com", "--no-register"], transport=transport)
+    assert rc == 0
+    assert "/api/v1/account/key/pass" not in calls
+    # the report must not claim a device list was fetched when nothing past 2FA ran
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "signed-in-no-register"
+    assert report["public_key_registered"] is False
 
 
 def test_key_preserved_on_post_registration_failure():

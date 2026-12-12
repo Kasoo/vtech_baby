@@ -25,7 +25,7 @@ process. The opcode layer above the transport is Python. Not affiliated with VTe
 | `images/` | README screenshots (not part of the package). `device.png` is the device page, its cards laid out in three columns; `social-preview.png` is the GitHub social preview, rendered from `brand-src/social.svg` and uploaded by hand (Settings → General → Social preview). |
 | `brand-src/` | `icon.svg` (original, hand-written; don't replace it with VTech artwork), `social.svg` (the social preview, built from the icon and `images/device.png`) and `render.sh` (needs inkscape and Open Sans) for `brand/` and `images/social-preview.png`. |
 | `tools/vtech_cloud_credentials_pro.py` | Standalone helper (stdlib only, not part of the package): logs in to the user's VTech cloud account (MyVTech Baby **Pro** / 1080p) and prints each camera's UID and AV password, for the typed-credentials option. User guide: `CREDENTIALS.md`; protocol: kit `06-cloud-credentials-pro.md`; tests: `tests/test_cloud_credentials.py`. The integration never uses the cloud. |
-| `tools/vtech_cloud_credentials_plus.py` | Standalone helper (stdlib only): the MyVTech Baby **Plus** (RM5766V2) cloud, a different `vtbm01` backend. Partial — the device-record format isn't confirmed, so it does not print finished creds; it signs in (+ emailed 2FA), fetches the device list and prints a **masked report** (field shapes only, safe to paste). `--register` (opt-in; changes the account) uploads a generated RSA public key; `--reveal-secrets` adds the raw devices + the private key. Not yet run against the live server. Protocol: kit `06-cloud-credentials-plus.md`; user guide: `CREDENTIALS.md`. |
+| `tools/vtech_cloud_credentials_plus.py` | The same for the MyVTech Baby **Plus** cloud (RM5766V2, a different backend). Unfinished: the device-record format is not confirmed, so it prints a masked report of the device list instead of credentials. User guide: `CREDENTIALS.md`; protocol and open questions: kit `06-cloud-credentials-plus.md`; tests: `tests/test_cloud_credentials_plus.py`, `tests/test_cloud_sign_plus.py`. |
 | `publish.sh` | Takes a GitLab release to PyPI and GitHub (see "Releases" below). |
 
 ## Read first
@@ -74,8 +74,10 @@ spec only once it is actually characterised from a real example.
   **pairing QR**, or typed by the owner, and live only in the config entry. The cloud helper's app-wide
   constants (the IRM header, the RSA key) live in `tools/vtech_cloud_credentials_pro.py` only, like the QR ones.
 - **Never write a real camera's credentials (or a real pairing QR) into code, tests, fixtures, docs or
-  commits.** Live tests take them from `VTECH_UID`, `VTECH_PWD`, `VTECH_AUTHKEY`, `VTECH_ACCOUNT`
-  (`docs/vtech-lan-kit/client/vtech_provision.py --env` prints them). Offline tests and the kit self-test use
+  commits**, nor a real cloud account's identifiers: email, device/notification id, tokens, signatures or
+  captured requests; the cloud helpers' test vectors are synthetic. Live tests take camera credentials from
+  `VTECH_UID`, `VTECH_PWD`, `VTECH_AUTHKEY`, `VTECH_ACCOUNT` (`docs/vtech-lan-kit/client/vtech_provision.py
+  --env` prints them). Offline tests and the kit self-test use
   synthetic QRs (UID `TESTUID0000000000001`).
 
 ### Code

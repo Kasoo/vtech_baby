@@ -6,10 +6,13 @@ the Pro family in `06-cloud-credentials-pro.md`: a single VTech API host (`vtbm0
 model and the device-list endpoint all differ.
 
 As with the Pro flow, the aim is the per-camera **UID / AV account / AV password** for a camera already
-paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. **This spec is
-incomplete**: the format of a populated device record is not confirmed, and whether the AV password is
-returned encrypted is not confirmed. A client built from it can authenticate and reach the device list, but
-must treat the device response as of unknown shape and report it rather than assume a schema.
+paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. The **authentication
+flow is fully mapped**: sign-in, emailed 2FA (when the account asks for it), registering a generated RSA
+public key, and signing every subsequent request with `x-request-signature` (construction below) get a
+client through `oauth/token` and to the device list. What is **not** confirmed is the **shape of a populated
+device record** — whether the AV password is returned in clear or encrypted — which needs an account with a
+camera currently paired; an account with none returns `{"devices": []}`. A client treats the device response
+as of unknown shape and reports it rather than assuming a schema.
 
 ## App-wide constants
 
@@ -32,66 +35,93 @@ Two values are per-install, not shared constants:
 
 - **`x-mobile-notification-id`** — a 16-hex-character per-install id, sent on every request. It is the
   identity the account's trusted-device list keys on (the account record lists it under `mobiles[]` with a
-  `trusted_status`). The server does not appear to validate its structure, only to remember which values it
-  has trusted; how a non-app client obtains one the server will accept is not confirmed.
-- **The `token` field** — present in the sign-in body (step 1) and the key-registration body (step 4),
-  distinct from the bearer. In the key-registration request it is a short **6-character mixed-case
-  alphanumeric** value; what it encodes, whether it is static for the app or per-request, whether the
-  sign-in `token` is the same, and whether the server validates it are all not confirmed.
+  `trusted_status`). A **self-chosen 16-hex value is accepted**: the server only remembers which values it
+  has trusted, it does not require an app-issued one. The reference client derives a stable id as
+  `HMAC(machine-id, salt + email)[:16 hex]`, so repeat runs reuse one trusted-device entry.
+- **The `token` field** — present in the sign-in body (step 1) and the key-registration body (step 3),
+  distinct from the bearer. It is **not a validated gate**: an empty `token` is accepted at both sign-in and
+  key registration. It is otherwise a short 6-character mixed-case alphanumeric value; what it encodes, and
+  whether it is static or per-request, is unknown.
 
 ## The login + fetch sequence
 
-All calls go to `{API} = https://vtbm01-<region>-api.vtech.com` with the merchant/device headers above;
-steps 3+ also carry `authorization: Bearer <access_token>`.
+All calls go to `{API} = https://vtbm01-<region>-api.vtech.com` with the merchant/device headers above.
+Sign-in, verify and key registration are authenticated by the WAF session cookie; **every request from
+`oauth/token` (step 4) onward carries `x-request-signature`** (construction below), and requests after
+`oauth/token` also carry `authorization: Bearer <access_token>`.
 
 ```
-1. POST {API}/api/v1/account/signin
-      body { "token": <device/attestation>, "email": <plain email>, "password": <plain password> }
-      -> 200 { "success": true, "verification_email_require": true,
-               "verification_guid": "<guid>", "account_guid": "<guid>", "account_status": "a" }
+1. POST {API}/api/v1/account/signin                       (unsigned; sets the session cookie)
+      body { "token": <6-char value>, "email": <plain email>, "password": <plain password> }
+      -> 200 { "success": true, "verification_email_require": <bool>,
+               "verification_guid": <guid|null>, "account_guid": "<guid>", "account_status": "a" }
 
-2. POST {API}/api/v1/account/verify/account-signin        (on the same session cookie as step 1)
-      body { "verification_code": <6-digit emailed code> }
+2. POST {API}/api/v1/account/verify/account-signin        (unsigned; same session cookie as step 1)
+      body { "verification_code": <6-digit emailed code> }   -- only if verification_email_require is true
       -> 200 { "success": true, "message": "code verified" }
       -> 400 { "error": "verification-code-invalid" }     (or 200 { "success": false })
 
-3. GET {API}/api/v1/oauth/token
-      -> 200 { "access_token": <JWT>, "token_type": "Bearer", "expires_in": 3600 }
-
-4. PUT {API}/api/v1/account/key/pass
-      body { "token": <device/attestation>, "public_key": "<RSA-2048 SPKI, PEM>" }
+3. PUT {API}/api/v1/account/key/pass             (need not be signed; the session cookie authenticates it)
+      body { "token": <6-char value>, "public_key": "<RSA-2048 SPKI, PEM>" }
       -> 200 { "success": true, "message": "Public key saved" }
 
-5. GET {API}/api/v1/account/device/
-      -> 200 { "devices": [ <device>, ... ] }
+4. GET {API}/api/v1/oauth/token                           (SIGNED with the key from step 3)
+      -> 200 { "access_token": <JWT>, "token_type": "Bearer", "expires_in": 3600 }
+
+5. GET {API}/api/v1/account/device/                       (SIGNED; + Bearer)
+      -> 200 { "devices": [ <device>, ... ] }              (empty list if no camera is paired)
 ```
 
 Notes:
 
-- **2FA.** Sign-in with a correct password returns `verification_email_require: true` and the server emails
-  a code; step 2 redeems it. The challenge appears even when the account already lists the signing device as
-  trusted (`trusted_status: true`). Whether an account with two-step verification turned off skips the
-  challenge is not confirmed.
-- **Session cookie.** The challenge is tied to the step-1 session cookie set by the WAF, not to a token in
-  the body; step 2 must reuse the same cookie jar. `verification_guid` appears in step 1 and is not echoed
-  in the step-2 body.
-- **Bearer.** The bearer token is fetched separately (step 3), after verification; sign-in does not return it.
-- **Request signing — the real authentication gate.** Every request from step 3 onward carries
-  `x-request-timestamp` (epoch ms) and **`x-request-signature`**, a base64 **RSA-2048 signature** (256 bytes)
-  made with the private key whose public half is registered at step 4, and verified by the server against
-  that registered key. A request without it is refused: `GET /api/v1/oauth/token` returns
-  **`401 "Authentication failed due to signature not found."`** So a client must register its own public key
-  and sign each request. The sign-in `token` field is **not** this gate — sign-in and the 2FA verify succeed
-  with a random `token` and a self-chosen `x-mobile-notification-id`; the signature is what the later steps
-  require. The exact bytes that are signed (the canonical string, hash and padding) are **not confirmed**.
-  Note the ordering: step 4 (registration) is itself a signed request in the observed flow, so a key was
-  already registered from an earlier session — how a brand-new key is first registered (what authenticates
-  that first `PUT`) is not confirmed.
-- **Public key use.** The registered key is used to sign requests (above). Whether the same key also encrypts
-  a device secret returned at step 5 is **not confirmed**. Registering a key overwrites the account's stored
-  key (see *Side effect*).
-- `PUT {API}/api/v1/account {"language":"<cc>"}` and `/api/v1/subscription/...` calls also occur around this
-  point; neither is needed for credentials.
+- **2FA.** When sign-in returns `verification_email_require: true` the server emails a code and step 2
+  redeems it on the same cookie. The flag depends on the account's two-step-verification setting **and
+  whether the `x-mobile-notification-id` is already trusted**: with two-step off it is always false; with
+  two-step on it is false for an id the account has previously trusted (so a returning id skips the email)
+  and true for a fresh/untrusted id. An id becomes trusted by completing the emailed code once. So after a
+  first 2FA'd run, later runs reusing the same id need no code.
+- **Session cookie.** The challenge and the key-registration PUT are authenticated by the step-1 session
+  cookie set by the WAF, not by a signature. Step 2 and step 3 must reuse the same cookie jar.
+- **Order matters.** Registration (step 3) precedes `oauth/token` (step 4): `oauth/token` is the first
+  *signed* request, so a key must already be registered for its signature to verify against. A brand-new
+  key's first `PUT` **need not be signed**: the post-sign-in session cookie authenticates it, and a
+  brand-new key has no prior signature to offer.
+- **Request signing — the authentication gate.** Every request from step 4 onward carries
+  `x-request-timestamp` (epoch ms) and **`x-request-signature`**, a base64 **RSA-2048 PKCS#1 v1.5 signature
+  over SHA-256** of a canonical JSON of the request (next section), made with the private key whose public
+  half was registered at step 3. Without it `GET /api/v1/oauth/token` returns
+  **`401 "Authentication failed due to signature not found."`** The sign-in `token` field is **not** this
+  gate — sign-in and 2FA succeed with a random `token` and a self-chosen `x-mobile-notification-id`.
+- **Public key use.** The registered key signs requests (above). Whether the same key also encrypts a device
+  secret returned at step 5 is **not confirmed**. Registering a key writes only the caller's own device
+  entry, not a shared account slot (see *Key registration is per-device*).
+- `PUT {API}/api/v1/account {"language":"<cc>"}` and `/api/v1/subscription/...` signed calls also occur
+  around this point; neither is needed for credentials.
+
+### `x-request-signature` construction
+
+The value signed for a request is a **canonical JSON string** of the request, built like this:
+
+```json
+{"body":{...},"endpoint":"/api/v1/...","header":{"content-type":"application/json; charset=utf-8",
+"x-merchant-id":"VTBM01","x-mobile-notification-id":"<16-hex>","x-mobile-os":"Android,<model>",
+"x-request-timestamp":"<epoch-ms>"},"host":"https://vtbm01-<region>-api.vtech.com","method":"<METHOD>"}
+```
+
+- **Keys sorted** at every level (top level `body, endpoint, header, host, method`; `header` sorted too),
+  **compact separators** (`,` and `:`, no whitespace), and strings emitted as **raw UTF-8** — non-ASCII
+  characters are **not** `\u`-escaped. In Python this is
+  `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`. This is confirmed for
+  ASCII-only bodies; non-ASCII (unescaped) handling is **not confirmed**.
+- `endpoint` is the request path; `host` is the full `https://…` origin; `method` is the HTTP method.
+- `header` is a **fixed five-key subset** — exactly `content-type`, `x-merchant-id`,
+  `x-mobile-notification-id`, `x-mobile-os`, `x-request-timestamp` — using the same values the request
+  sends. `content-type` is `application/json; charset=utf-8` and is signed (and sent) on **every** request,
+  including bodyless GETs. `authorization`, `user-agent` and the rest are **not** in the signed set.
+- `body` is present **only when the request has a body**, as the parsed JSON object (not a string); GET
+  requests omit the key entirely.
+- There is **no secret pepper or salt**. Sign: `SHA-256(canonical)` → RSA-2048 PKCS#1 v1.5 → base64 → the
+  `x-request-signature` header.
 
 ### Device record → credential set — not confirmed
 
@@ -114,28 +144,24 @@ credentials client ignores it.
 
 ## Not confirmed
 
-- **The `x-request-signature` construction** — the canonical string that is signed (and the hash and RSA
-  padding). Without it a client cannot pass `oauth/token` or any later step. (It is an RSA signature over
-  per-request data including at least the timestamp; a captured public key plus the signed requests verify a
-  guess offline.)
-- **First-time key registration** — what authenticates the very first `PUT /account/key/pass` for a key the
-  account has never seen (the observed registration was itself a signed request, i.e. a re-registration).
 - The format of a populated device record: where UID / AV account / AV password sit, and whether the AV
-  password (or the whole record) is encrypted.
-- Whether the device secret is encrypted to the registered key at all (its confirmed use is request signing).
+  password (or the whole record) is encrypted. The authentication flow reaches the device list; an account
+  with no paired camera returns `{"devices": []}`, so the record shape is still unseen.
+- Whether the device secret is encrypted to the registered key at all (its known use is request signing).
 - Whether `derive_authkey` reproduces the Plus LAN authKey.
-- Whether a persisted token or the `trusted_status` flag lets a later sign-in skip the emailed code.
-- What the `token` field is (static app value, per-request value, or something else) and whether a random
-  6-character value is accepted; whether a non-app client's `x-mobile-notification-id` (any 16-hex value) is
-  accepted, and whether a stable id lets a later sign-in skip the emailed code.
+- What the `token` field encodes (it is not validated — an empty value is accepted — but its meaning,
+  static vs per-request, is unknown).
 - First-time pairing of a new camera (as with Pro, assumed to be a P2P action at the camera, not an HTTPS
   call).
 
-## Side effect
+## Key registration is per-device
 
-Registering a public key (step 4) changes the account's stored key. While the account holds the client's
-key, a device secret encrypted to the current key is decryptable only with the client's private key, so the
-app may be unable to use it; whether and when the app re-registers its own key and recovers is not confirmed.
-This matters for a signed-in parent handset on a live baby monitor. A client must only run against its own
-account, must make this effect explicit, and should register a key only when a device field looks encrypted
-and needs decrypting.
+The registered public key is stored **per `x-mobile-notification-id`**, not in a single shared account slot.
+Each device entry the account trusts has its own key; `GET /api/v1/account` (and every signed request) is
+verified against the key registered for the id making the request — signing with that id's key succeeds,
+signing with any other key returns `401`. So `PUT /api/v1/account/key/pass` changes **only the caller's own
+device entry**: it does not alter another device's key, and a client that uses its own distinct id does not
+disturb the app's key or an in-progress app session. The one exception is reusing another client's exact
+`x-mobile-notification-id`, which would replace that client's key. A client must still only run against its
+own account. (Whether the registered key additionally decrypts a device secret is unconfirmed; its confirmed
+use is request signing.)

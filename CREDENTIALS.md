@@ -49,30 +49,40 @@ The cloud doesn't say which security mode a camera uses; the integration finds o
 camera's credentials change later (a Wi-Fi change or "Update security key"), run the helper again and use
 **Reconfigure**.
 
-### MyVTech Baby Plus (RM5766V2) — partial, for inspection only
+### MyVTech Baby Plus (RM5766V2) — fetches the device list; record format still being characterised
 
-If your cameras are set up in the **MyVTech Baby Plus** app (RM5766V2), that is a different cloud, and the
-flow is only partly mapped. [`tools/vtech_cloud_credentials_plus.py`](tools/vtech_cloud_credentials_plus.py)
-signs in, completes the emailed verification code, and fetches your device list — but it does **not** print
-finished credentials, because the device-record format and whether the AV password is returned encrypted
-are not confirmed. It is a research helper, not a finished credentials tool.
+If your cameras are set up in the **MyVTech Baby Plus** app (RM5766V2), that is a different cloud.
+[`tools/vtech_cloud_credentials_plus.py`](tools/vtech_cloud_credentials_plus.py) runs the **full
+authenticated flow**: it signs in, completes the emailed verification
+code if your account asks for one, registers a key so it can sign requests, and fetches your device list.
+What is still being characterised is the **shape of a populated device record** — which field is the UID /
+`admin` account / AV password, and whether the AV password is returned encrypted — so instead of printing
+finished credentials it prints a report of the device list for you (or an agent) to identify those fields.
 
 ```
-python3 tools/vtech_cloud_credentials_plus.py --region us --email you@example.com
+python3 tools/vtech_cloud_credentials_plus.py --region eu --email you@example.com
 ```
 
-It prints a **masked report** of the device list — field names, lengths and shapes only, no values — which
-is safe to paste when asking for help. `--reveal-secrets` additionally prints the raw device data and a
-generated RSA private key; **that output contains secrets and must not be shared.**
+It prints a **masked report** of the device list — field names, lengths and A/a/9 shapes only, no values —
+which is safe to paste when asking for help. `--reveal-secrets` additionally prints the raw device data and
+the generated RSA private key, which you need to actually read (and, if encrypted, decrypt) the credentials;
+**that output contains secrets and must not be shared.**
 
-- **Not yet tested against the live server.** The device identity values a non-app tool must send are not
-  known; it sends an empty token and a random id, which the server may reject.
-- **Two-factor every time, in testing.** The Plus cloud asked for an emailed code on each sign-in, even for
-  a device already trusted; whether an account with two-step verification turned off skips it is not known.
-- **`--register` changes your account.** Off by default, and only allowed together with `--reveal-secrets`.
-  It uploads a key the way the app does, which **overwrites the app's stored key**, so the app may be unable
-  to use its cameras until it registers its own key again — whether and when it does that is not known, and
-  on a live baby monitor with a signed-in handset that can interrupt it. Use it only if a device field looks
-  encrypted and needs decrypting, and only on your own account.
+- **It registers a signing key for this computer, separate from the app's.** This is how the tool signs its
+  requests. The key is stored per device (keyed by the id this helper identifies as, see below), which is
+  distinct from your phone's, so registering does **not** overwrite the app's key or interrupt a signed-in
+  handset. Run it only on your own account. Pass `--no-register` to skip it (sign-in + 2FA only; it then
+  stops before `oauth/token`, which only answers a signed request).
+- **Two-factor sign-in.** With two-step verification on, the Plus cloud emails a 6-digit code **the first
+  time** this computer signs in (until its device id is trusted) and the helper asks for it — so run it from a
+  terminal the first time, or set `VTECH_CODE` to the code once you have it. Once this computer is trusted,
+  later runs skip the code; with two-step verification off there is never a code. The password comes from
+  `VTECH_PASSWORD` or a prompt (never a command-line argument).
+- **Trusted-device id.** Like the Pro helper, the id this helper identifies as
+  (`x-mobile-notification-id`, a 16-hex value) is derived from this computer's machine id and your email
+  (an HMAC; the email alone can't produce it, and nothing is stored). So repeat runs on the same computer
+  reuse one trusted-device entry rather than adding a new one each time, and once trusted a later run
+  skips the emailed code. Set `VTECH_NOTIFICATION_ID` to pin a fixed id of your own; if the computer has no
+  machine id, a one-off random id is used each run (so a code is asked each time).
 
-Protocol and the open questions: `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.
+Protocol and the open question (the device-record format): `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.
