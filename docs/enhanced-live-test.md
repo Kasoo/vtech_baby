@@ -204,9 +204,9 @@ handset check.
 - **Raw captures** of the handset and the camera's SoftAP from this run (including the decryptable one
   behind the authKey finding) are kept with the owner's research notes, outside this repo.
 
-### Run of 2026-12-16
+### Run of 2026-12-15
 
-Integration from `f328724` on the NAS with the released `vtech-link` 0.4.0 in HA; the tool from the new wheel,
+Integration from `e2bbfdf` on the NAS with the released `vtech-link` 0.4.0 in HA; the tool from the new wheel,
 run from a desktop on the camera's LAN.
 
 - **Step 1: pass.** `search` found the camera from the HA container and the desktop; `probe`: enhanced,

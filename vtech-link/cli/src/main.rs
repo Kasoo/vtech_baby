@@ -13,7 +13,8 @@
 //!                                               (`--tone`: a quiet 440 Hz tone, which the camera plays)
 //!   vtech-link ioctrl  <camera-ip> <type-hex> <payload-hex|-|env> [reply-hex]
 //!                                               send one raw IOCtrl and (optionally) await a reply;
-//!                                               `env` reads the payload hex from `VTECH_IOCTRL_HEX`.
+//!                                               `env` reads the payload hex from `VTECH_IOCTRL_HEX`;
+//!                                               `--devinfo` sends DEVINFO first on the same link.
 //!                                               THIS CAN CHANGE A CAMERA SETTING (e.g. 0x7ef enhanced
 //!                                               activation) — the one non-read-only command here.
 //!
@@ -773,6 +774,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut drop = 0;
     let mut per_second = false;
     let mut tone = false;
+    let mut with_devinfo = false;
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -783,6 +785,8 @@ fn run(args: &[String]) -> Result<(), String> {
             per_second = true;
         } else if a == "--tone" {
             tone = true;
+        } else if a == "--devinfo" {
+            with_devinfo = true;
         } else {
             positional.push(a.clone());
         }
@@ -812,6 +816,8 @@ fn run(args: &[String]) -> Result<(), String> {
         "stream" => devinfo(&link).and_then(|()| stream(&link, seconds.unwrap_or(30), per_second)),
         "restart" => devinfo(&link).and_then(|()| restart(&link, seconds.unwrap_or(25))),
         "talk" => devinfo(&link).and_then(|()| talk(&link, seconds.unwrap_or(3), tone)),
+        // The VTech GETs that check the session's DEVINFO prep stay silent without it.
+        "ioctrl" if with_devinfo => devinfo(&link).and_then(|()| ioctrl(&link, &args)),
         "ioctrl" => ioctrl(&link, &args),
         other => Err(format!("unknown command {other}")),
     };

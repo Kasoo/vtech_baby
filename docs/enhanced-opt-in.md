@@ -127,7 +127,7 @@ What actually recovers each case (kit 09 §5 and §7):
    password of its own, and Home Assistant then needs the handset's new pairing QR (Reconfigure).
 
 Both run with the `vtech-link` command (`recover`, `bridge`; recovery plan Part 4). They stay outside Home
-Assistant by design (owner decision 2026-12-16): in pairing mode the camera is often reachable only on its own
+Assistant by design (owner decision 2026-12-15): in pairing mode the camera is often reachable only on its own
 SoftAP, so recovery always needs a computer that joins it. **Keep the handset switched off while the camera
 is in pairing mode**: a handset that connects then sends its own password, which ends pairing mode with the
 camera plain (kit 09 §7).
@@ -180,13 +180,13 @@ switch: it wants our key or another one, and it drops its sessions just after re
 
 Live results: `enhanced-live-test.md`.
 
-- **Recovery stays outside Home Assistant (decided 2026-12-16).** Route P needs the camera's SoftAP, since
+- **Recovery stays outside Home Assistant (decided 2026-12-15).** Route P needs the camera's SoftAP, since
   the camera is often off the home network in pairing mode. The `vtech-link` tools do it (`recover`,
   `bridge`, both run live), following the user guide, `RECOVERY.md`.
 - **Pairing mode handling is not seen live.** Home Assistant started no reauth, but never reached the camera
   while it was in pairing mode.
 - **A round trip to plain and back stranded the handset once** (2026-12-07), cause not reconstructed. It did
-  not recur in the round trips of 2026-12-16. A stranded handset made on purpose was rescued with `bridge`.
+  not recur in the round trips of 2026-12-15. A stranded handset made on purpose was rescued with `bridge`.
 - **A handset connected over the camera's SoftAP may not count.** The Parent unit sensor read off while
   a handset showed live view in peer-to-peer mode, and on once it was back on the home network. Seen
   once. If `0x75a` ignores SoftAP sessions, the five-minute check reports a working peer-to-peer handset

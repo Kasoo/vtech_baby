@@ -86,7 +86,7 @@ dimpl = { git = "https://github.com/algesten/dimpl", rev = "e341a902854d96e1ab8a
 | `aarch64-musl` | `ghcr.io/rust-cross/rust-musl-cross:aarch64-musl` + rustup (cross) | `aarch64-unknown-linux-musl`, `-crt-static` | musllinux_1_2 |
 | `x86_64-windows` | `docker.io/library/debian:trixie` + rustup, clang, lld (cross, maturin's built-in cargo-xwin) | `x86_64-pc-windows-msvc`, `/Brepro /DEBUG:NONE` | win_amd64 |
 
-- **Windows** (since 2026-12-16) is for the recovery tools only (`RECOVERY.md`); Home Assistant never loads it.
+- **Windows** (since 2026-12-15) is for the recovery tools only (`RECOVERY.md`); Home Assistant never loads it.
   It is built and checked, never run: no CI job runs Windows. cargo-xwin downloads Microsoft's CRT and SDK import
   libraries at build time; none of it is shipped, and the module links the C runtime dynamically
   (`vcruntime140.dll`, which every python.org Python ships). `release.sh` checks its DLL imports against an

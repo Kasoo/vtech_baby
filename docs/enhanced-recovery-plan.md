@@ -1,8 +1,8 @@
 # Plan: recovery from enhanced mode
 
 Status: **done**. Part 1 is built; Part 4 (the emergency tool) is built as the `vtech-link` command and run live
-(2026-12-16); Part 5, the recovery guide, is written (`RECOVERY.md`). **Parts 2 and 3 will not be built** (owner
-decision 2026-12-16): the live tests showed that recovery always needs a client on the camera's own SoftAP, since
+(2026-12-15); Part 5, the recovery guide, is written (`RECOVERY.md`). **Parts 2 and 3 will not be built** (owner
+decision 2026-12-15): the live tests showed that recovery always needs a client on the camera's own SoftAP, since
 the camera is often off the home network in pairing mode, so it stays with the tool and out of Home Assistant.
 They are kept below as the record of what was considered. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
 `enhanced-live-test.md`. The protocol facts are in the kit: `07-wifi-pairing.md` §2 and §4.3, and
@@ -62,7 +62,7 @@ The aim is that no scenario leaves an owner locked out of their own camera.
   take it off the home Wi-Fi. A handset that is connected holds the camera's password (it sends its own
   password on any login it makes other than with its current one), so the switch with the handset connected
   keeps it in step; B is for a handset whose camera was given a password by someone else.
-- **Route H is not usable (live, 2026-12-16).** The camera was off the home network for the whole pairing
+- **Route H is not usable (live, 2026-12-15).** The camera was off the home network for the whole pairing
   window, so the handset left on could not end it. The guide must not offer it.
 - **Route X is untested.** If the reset gesture keeps the password and the network, it is a way out with no
   tool at all, at the cost of the camera's settings and recordings.
@@ -79,7 +79,7 @@ The aim is that no scenario leaves an owner locked out of their own camera.
 
 **Built** (2026-12-08), as below except the Connection sensor attribute: the session raises `PairingMode`,
 the manager retries every 15 s and starts reauth after five minutes, and the config flow names pairing
-mode. `design-notes.md`, "Known issues", describes it. Still not seen live: in the runs of 2026-12-16 Home
+mode. `design-notes.md`, "Known issues", describes it. Still not seen live: in the runs of 2026-12-15 Home
 Assistant never reached the camera while it was in pairing mode (it lost it and reconnected, with no reauth).
 
 A camera in pairing mode answers result 6 to an authKey connect and accepts only `admin` / factory
@@ -100,7 +100,7 @@ This also gives Part 2 its detector.
 
 ## Part 2: Reconfigure → "Return to plain mode"
 
-**Not to be built** (owner decision 2026-12-16; see Status and "Reachability" below). Route P is `vtech-link
+**Not to be built** (owner decision 2026-12-15; see Status and "Reachability" below). Route P is `vtech-link
 recover` over the SoftAP.
 
 Shown while the entry is enhanced, beside the credential options.
@@ -122,14 +122,14 @@ Shown while the entry is enhanced, beside the credential options.
 Locked out (`enhanced_failed`): the same steps fix it, since pairing mode ignores the old password.
 The issue's fix flow can run them, with `new` = the entry's password.
 
-**Reachability (live, 2026-12-16): Part 2 over the LAN is not viable.** In two gestures, one with the camera
+**Reachability (live, 2026-12-15): Part 2 over the LAN is not viable.** In two gestures, one with the camera
 running and one at power-on, it joined no access point until pairing mode ended, while its SoftAP showed pairing
 mode. It was reached over the LAN in pairing mode once (2026-12-07). Route P needs a client on the SoftAP, the
 kit tool (Part 4).
 
 ## Part 3: Reconfigure → "Reconnect the parent handset"
 
-**Not to be built** (owner decision 2026-12-16): recovery stays with the tool (see Status). Route B is `vtech-link
+**Not to be built** (owner decision 2026-12-15): recovery stays with the tool (see Status). Route B is `vtech-link
 bridge`, which keeps the default-password window short and restores the password itself.
 
 For a handset that has stopped connecting while Home Assistant still connects (the handset holds none
@@ -160,7 +160,7 @@ Wi-Fi still sends SETWIFI.
 
 ## Part 4: the emergency tool (release blocker)
 
-**Built** (2026-12-16) as the `vtech-link` command (`vtech-link/recovery/`, crate `vtech-link-recovery`), not
+**Built** (2026-12-15) as the `vtech-link` command (`vtech-link/recovery/`, crate `vtech-link-recovery`), not
 yet run against the camera (`enhanced-live-test.md`, B and D2). It ships in the PyPI package as a console
 script (`_vtech_link:main`), and the development CLI runs the same code. Commands: `search` (the UID-less LAN
 search), `probe` (which mode, from logins only; `--watch` timestamps each change), `recover` (route P, as
@@ -208,22 +208,22 @@ Options:
    reaches the camera in pairing mode over the LAN (live test A). Not enough alone: it misses rows where
    Home Assistant is gone and the SoftAP case.
 
-**Decided** (owner, 2026-12-16): option 2, the console script in the PyPI package, which Home Assistant
+**Decided** (owner, 2026-12-15): option 2, the console script in the PyPI package, which Home Assistant
 already installs: an owner whose Home Assistant runs uses it from the HA container with nothing to download,
 and anyone else runs `uvx vtech-link`. Option 1's downloads would come with unsigned-binary warnings on
 Windows and macOS. Its limits: Linux with Python 3.13 or newer (`uvx` fetches one), so the SoftAP case needs
 a Linux laptop. Wheels for macOS and Windows (lowering `abi3-py313`) would lift that, if owners need it.
 Option 3 is out: Part 2 is not to be built.
 
-**Widened** (owner, 2026-12-16): a Windows x86_64 wheel, cross-compiled from Linux with maturin's built-in
+**Widened** (owner, 2026-12-15): a Windows x86_64 wheel, cross-compiled from Linux with maturin's built-in
 cargo-xwin (`release.sh`, set `x86_64-windows`), offered on a best-endeavours basis: built in CI, never run. No
 macOS wheel (GitLab's hosted macOS runners need a paid tier); `RECOVERY.md` tells Mac owners they may build from
 the sdist with rustup and uv, unsupported. The code compiles for `x86_64-pc-windows-msvc` and both Apple targets
-(`cargo check` and clippy, 2026-12-16).
+(`cargo check` and clippy, 2026-12-15).
 
 ## Part 5: the recovery guide, linked from the switch
 
-**Done** (2026-12-16): `RECOVERY.md`, with `RECOVERY_URL` and every string pointing at it. As planned, except: route
+**Done** (2026-12-15): `RECOVERY.md`, with `RECOVERY_URL` and every string pointing at it. As planned, except: route
 P runs over the camera's SoftAP only (the home network is not reliable in pairing mode); route H is listed under
 "What doesn't work"; `bridge` tells the owner to power-cycle the handset; the platforms are Linux, and Windows untested (Part 4).
 
