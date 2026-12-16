@@ -1,0 +1,19 @@
+[package]
+name = "vtech-link-recovery"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vtech-link-core.workspace = true
+aes.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+vtech-link-sim = { path = "../sim" }
+
+[lints]
+workspace = true

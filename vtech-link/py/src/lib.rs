@@ -4,6 +4,7 @@
 mod error;
 mod link;
 mod logs;
+mod tools;
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -108,5 +109,6 @@ fn _vtech_link(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_log_level, m)?)?;
     m.add_function(wrap_pyfunction!(links, m)?)?;
     m.add_function(wrap_pyfunction!(_panic, m)?)?;
+    m.add_function(wrap_pyfunction!(tools::main, m)?)?;
     Ok(())
 }

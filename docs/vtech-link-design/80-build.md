@@ -35,11 +35,12 @@ All pure Rust. No `build.rs` compiles C, and nothing links a C library beyond li
 | `bitvec` (or a 64-word array by hand) | packet window | core |
 | `log` | logging facade | core |
 | `thiserror` | error types | core |
+| `aes` (`"0.9"`, the version dimpl uses) | the SoftAP Wi-Fi key derivation | recovery |
 | `pyo3` (`abi3-py313`, `extension-module`) | the Python module | py |
 | `clap`, `env_logger` | CLI | cli |
 | `proptest`, `libfuzzer-sys`/`cargo-fuzz` | tests | dev |
 
-The crypto crates (`x25519-dalek`, `sha1`, `sha2`, `hmac`, `chacha20`, `chacha20poly1305`, `getrandom`)
+The crypto crates (`x25519-dalek`, `sha1`, `sha2`, `hmac`, `chacha20`, `chacha20poly1305`, `getrandom`, `aes`)
 are pinned to the major versions dimpl uses, so the module carries one copy of each. Cargo can't
 inherit a dependency's version, so after each dimpl bump `cargo tree -d -e normal` must list only
 `syn` (build-time only).

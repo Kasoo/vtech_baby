@@ -15,7 +15,7 @@ process. The opcode layer above the transport is Python. Not affiliated with VTe
 | Path | What |
 |---|---|
 | `custom_components/vtech_baby/` | **The package (what HACS installs).** `manifest.json`, `__init__.py`, platform modules, `vtech_lan/` (opcode layer, sessions, the hub), `brand/`. Pure Python: `manifest.json` pins `vtech-link`, which Home Assistant installs from PyPI. |
-| `vtech-link/` | The transport: protocol core, CLI, simulator, Python module (`_vtech_link`). Status and next steps: `TODO.md` ("vtech-link"). |
+| `vtech-link/` | The transport: protocol core, CLI, simulator, Python module (`_vtech_link`). Also `recovery/`, the owner's recovery tools (`vtech-link search/probe/recover/bridge`), shipped as the Python package's `vtech-link` console script; plan: `docs/enhanced-recovery-plan.md` Part 4. Status and next steps: `TODO.md` ("vtech-link"). |
 | `tutk-host/` | Not shipped. Our earlier implementation of the three TUTK SDK libraries, which the package used before vtech-link (tag `dual-backend-v1`); kept for A/B runs against vtech-link. See `tutk-host/NOTES.md`. |
 | `tutk-sdk/` | Archived (tag `tutk-sdk-dropin-v1`): the drop-in build of the same libraries for the patched path. |
 | `docs/vtech-link-design/` | Its design, with a "Status" section per document for what was built and how it differs. Start at its `README.md`. |

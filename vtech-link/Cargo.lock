@@ -935,6 +935,7 @@ version = "0.4.0"
 dependencies = [
  "log",
  "vtech-link-core",
+ "vtech-link-recovery",
 ]
 
 [[package]]
@@ -963,6 +964,18 @@ dependencies = [
  "log",
  "pyo3",
  "vtech-link-core",
+ "vtech-link-recovery",
+]
+
+[[package]]
+name = "vtech-link-recovery"
+version = "0.4.0"
+dependencies = [
+ "aes",
+ "hmac",
+ "sha2",
+ "vtech-link-core",
+ "vtech-link-sim",
 ]
 
 [[package]]

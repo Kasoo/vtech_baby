@@ -110,6 +110,15 @@ pub(crate) fn lan_reply(
     as_camera(p, codec::OP_LAN_REPLY, version)
 }
 
+/// The short `0x602` answer to a LAN search with no UID: the camera's UID.
+pub(crate) fn lan_reply_short(uid: &[u8; 20], version: u8) -> Vec<u8> {
+    let mut p = vec![0u8; 0x34];
+    p[0..2].copy_from_slice(&codec::MAGIC.to_le_bytes());
+    p[4..6].copy_from_slice(&0x24u16.to_le_bytes());
+    p[0x10..0x24].copy_from_slice(uid);
+    as_camera(p, codec::OP_LAN_REPLY, version)
+}
+
 /// A `0x408` data datagram to the client, scrambled over its first 64 bytes as the camera does once
 /// partial encryption is on.
 pub(crate) fn data(

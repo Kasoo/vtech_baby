@@ -453,6 +453,11 @@ impl Sim {
         authkey: [u8; 8],
     ) {
         self.stats.probes += 1;
+        if self.config.answer_search && uid == [0; 20] {
+            let pkt = iotc::lan_reply_short(&self.uid, self.config.proto_version);
+            self.send(from, &pkt);
+            return;
+        }
         if !self.config.answer_search || uid != self.uid {
             return;
         }

@@ -17,6 +17,11 @@
 //!                                               THIS CAN CHANGE A CAMERA SETTING (e.g. 0x7ef enhanced
 //!                                               activation) — the one non-read-only command here.
 //!
+//! The recovery tools (`search`, `probe`, `recover`, `bridge`, `softap-key`; `vtech-link --help`) are
+//! the same as the Python package's `vtech-link` script, which owners use. Here Ctrl-C ends the process
+//! at once, so a `bridge` stopped that way leaves the camera on the factory default: use `bridge
+//! --restore`.
+//!
 //! `VTECH_PLAIN=1` connects a plain-mode camera: no authKey (`VTECH_AUTHKEY` may be unset), no DTLS.
 //! `VTECH_SEARCH_PORT` and `VTECH_INTERFACE` point it at the simulated camera (`sim-camera`, with `lo`).
 //!
@@ -408,7 +413,11 @@ fn ioctrl(link: &Link, args: &[String]) -> Result<(), String> {
                 "reply 0x{reply:x} in {} ms: {} bytes{}",
                 t0.elapsed().as_millis(),
                 r.len(),
-                if r.is_empty() { String::new() } else { format!(": {}", hex(&r)) }
+                if r.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", hex(&r))
+                }
             );
             if let Some(b) = r.get(..4) {
                 println!("  int32@0 = {}", i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -826,6 +835,26 @@ fn main() -> ExitCode {
         log::set_max_level(level);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let recovery = [
+        "search",
+        "probe",
+        "recover",
+        "bridge",
+        "softap-key",
+        "--help",
+        "-h",
+    ];
+    if args.first().is_some_and(|a| recovery.contains(&a.as_str())) {
+        let env = vtech_link_recovery::cli::StdEnv::new(None);
+        let prompt = |q: &str| {
+            eprint!("{q}");
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).ok()?;
+            Some(line.trim_end_matches(['\r', '\n']).to_string())
+        };
+        let code = vtech_link_recovery::cli::run(&args, &env, &prompt);
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
