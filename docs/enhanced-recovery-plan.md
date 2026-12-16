@@ -1,6 +1,6 @@
 # Plan: recovery from enhanced mode inside Home Assistant
 
-Status: **plan**. Part 1 is built; Part 4 (the emergency tool) is built as the `vtech-link` command and awaits its live tests; Part 5 is done in its interim form (the text points at the README). Part 4's live tests and Part 5's recovery guide block the release that offers the switch. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
+Status: **plan**. Part 1 is built; Part 4 (the emergency tool) is built as the `vtech-link` command and run live (2026-12-16); Part 5, the recovery guide, is written (`RECOVERY.md`). Parts 2 and 3 are not built; Part 2 over the LAN is not viable. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
 `enhanced-live-test.md`. The protocol facts are in the kit: `07-wifi-pairing.md` §2 and §4.3, and
 `09-enhanced-activation.md` §5 and §7.
 
@@ -207,6 +207,10 @@ a Linux laptop. Wheels for macOS and Windows (lowering `abi3-py313`) would lift 
 Part 2 can come on top if test A allows it.
 
 ## Part 5: the recovery guide, linked from the switch
+
+**Done** (2026-12-16): `RECOVERY.md`, with `RECOVERY_URL` and every string pointing at it. As planned, except: route
+P runs over the camera's SoftAP only (the home network is not reliable in pairing mode); route H is listed under
+"What doesn't work"; `bridge` tells the owner to power-cycle the handset; the platforms are Linux only (Part 4).
 
 A user-facing `RECOVERY.md` at the repo root, beside `CREDENTIALS.md` and `COMPATIBILITY.md`. `RECOVERY_URL`
 (`const.py`, now the README's "Enhanced security" section) points at it, so every screen of the switch and

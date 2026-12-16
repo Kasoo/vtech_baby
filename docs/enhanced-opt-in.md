@@ -177,8 +177,8 @@ switch: it wants our key or another one, and it drops its sessions just after re
 
 Live results: `enhanced-live-test.md`.
 
-- **Recovery isn't in Home Assistant.** The `vtech-link` tools do it (`recover`, `bridge`, both run live); the
-  user guide (`RECOVERY.md`) is still to write. Route P needs the camera's SoftAP: the camera is often off the
+- **Recovery isn't in Home Assistant.** The `vtech-link` tools do it (`recover`, `bridge`, both run live),
+  following the user guide, `RECOVERY.md`. Route P needs the camera's SoftAP: the camera is often off the
   home network in pairing mode.
 - **Pairing mode handling is not seen live.** Home Assistant started no reauth, but never reached the camera
   while it was in pairing mode.

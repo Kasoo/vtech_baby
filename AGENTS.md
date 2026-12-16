@@ -26,6 +26,7 @@ process. The opcode layer above the transport is Python. Not affiliated with VTe
 | `brand-src/` | `icon.svg` (original, hand-written; don't replace it with VTech artwork), `social.svg` (the social preview, built from the icon and `images/device.png`) and `render.sh` (needs inkscape and Open Sans) for `brand/` and `images/social-preview.png`. |
 | `tools/vtech_cloud_credentials_pro.py` | Standalone helper (stdlib only, not part of the package): logs in to the user's VTech cloud account (MyVTech Baby **Pro** / 1080p) and prints each camera's UID and AV password, for the typed-credentials option. User guide: `CREDENTIALS.md`; protocol: kit `06-cloud-credentials-pro.md`; tests: `tests/test_cloud_credentials.py`. The integration never uses the cloud. |
 | `tools/vtech_cloud_credentials_plus.py` | The same for the MyVTech Baby **Plus** cloud (RM5766V2, a different backend). Unfinished: the device-record format is not confirmed, so it prints a masked report of the device list instead of credentials. User guide: `CREDENTIALS.md`; protocol and open questions: kit `06-cloud-credentials-plus.md`; tests: `tests/test_cloud_credentials_plus.py`, `tests/test_cloud_sign_plus.py`. |
+| `RECOVERY.md` | User guide for leaving enhanced mode and every lockout, with the `vtech-link` tools. `RECOVERY_URL` (`const.py`) and the enhanced-security strings link to it; plan behind it: `docs/enhanced-recovery-plan.md`. Change it when the tools' commands or messages change. |
 | `publish.sh` | Takes a GitLab release to PyPI and GitHub (see "Releases" below). |
 
 ## Read first
