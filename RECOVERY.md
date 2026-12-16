@@ -39,7 +39,9 @@ nothing else changes, and Home Assistant and the handset reconnect by themselves
 Wi-Fi: in pairing mode the camera is rarely reachable on your home network.
 
 1. **Switch the parent handset off**, and leave it off until the end. A handset that connects while the camera
-   is in pairing mode sets a password of its own.
+   is in pairing mode sets a password of its own. If it has hung, [switch it fully off](#if-the-handset-hangs).
+   If it no longer has the camera's password, it doesn't connect afterwards either:
+   [reconnect it](#reconnect-the-handset) once the camera is plain.
 2. **Find the camera's Wi-Fi**, near the camera. Its name looks like `VTECH_xxxx_xxxx`:
    ```
    nmcli -f SSID,BSSID,CHAN dev wifi list | grep VTECH
@@ -88,18 +90,35 @@ network, from any computer on it, Home Assistant's included.
    vtech-link bridge <UID>
    ```
    It asks for the camera's password, the one Home Assistant has.
-3. When it says so, **power-cycle the handset**: switch it off and on again. A handset that was left on
-   without a matching password may hang. Then it only switches off when you hold its power button for
-   about 30 seconds. A handset that keeps running may not try the factory default; one that has just started
-   does, within about a minute.
+3. When it says so, **power-cycle the handset**: switch it off and on again. If it has hung, it only switches
+   off when you hold its power button for about 30 seconds ([If the handset hangs](#if-the-handset-hangs)).
+   A handset that keeps running may not try the factory default; one that has just started does, within about
+   a minute.
 4. The tool reports the takeover. The camera now has the handset's password, so Home Assistant asks for new
    credentials. The handset usually sends a password the camera had before: if you know one, try it first,
    typed in **Reconfigure**. Otherwise give Home Assistant [the handset's QR code](#the-handsets-qr-code).
-5. If the camera left your Wi-Fi, use **Configure Wi-Fi** on the handset.
+5. If the handset doesn't show the picture within a minute or two of the takeover, power-cycle it again: it has
+   been seen to hang once more at this point.
+6. If the camera left your Wi-Fi, use **Configure Wi-Fi** on the handset.
 
 If no handset takes over within five minutes, the tool puts the password back. Ctrl-C does the same. If the tool was
 stopped some other way, the camera may still be on the factory default: run `vtech-link bridge <UID>
 --restore` with the same password.
+
+## If the handset hangs
+
+When the handset and the camera no longer share a password, the handset can't connect, and it has
+occasionally been seen to hang. Then it goes silent: no picture, no "can't connect" beep, and its power button
+seems to do nothing. It may reboot by itself after some minutes, and then hang again.
+
+To switch it fully off, hold its power button for about 30 seconds until it restarts. Then, while it starts up
+and before it tries to connect, hold the power button again to switch it off. Leave it off until your steps
+say to switch it on: at the end of [Return to plain mode](#return-to-plain-mode), or when the tool says so in
+[Reconnect the handset](#reconnect-the-handset). Returning the camera to plain mode doesn't give the handset
+the camera's password: only reconnecting it does.
+
+If the handset has trouble connecting in general, try it on battery: some power supplies seem to upset its
+Wi-Fi.
 
 ## The handset's QR code
 

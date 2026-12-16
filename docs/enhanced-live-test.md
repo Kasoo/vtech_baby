@@ -239,7 +239,8 @@ run from a desktop on the camera's LAN.
   one, hung without searching, and rebooted by itself after a few minutes to the same effect. `bridge` set the
   factory default; the running handset did not try it (its login polls read "Silent"). A forced power cycle
   (button held about 30 s) let it take over within about a minute. It sent its current password, so the camera
-  ended on the original one, enhanced, on the same Wi-Fi.
+  ended on the original one, enhanced, on the same Wi-Fi. Right after the takeover the handset hung once more;
+  an ordinary power cycle fixed it (cause unknown).
 - **Plain mode (open since 0.4.0): pass.** Live view (video and audio, reopened, no noticeable delay) and
   talk-back (hold-to-talk and `tts.speak`) on the plain camera. Talk-back starts 1-2 s late and can lose the end.
 - **Switch from Repairs with the handset streaming, and from Reconfigure: pass**, the handset reconnecting by
