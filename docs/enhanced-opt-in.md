@@ -125,9 +125,9 @@ What actually recovers each case (kit 09 §5 and §7):
    camera's password to the factory default; the handset connects with it and re-keys the camera with a
    password of its own, and Home Assistant then needs the handset's new pairing QR (Reconfigure).
 
-Both are run today with the kit's tools, not from Home Assistant. **Keep the handset switched off while
-the camera is in pairing mode**: a handset that logs in during pairing mode has been seen to lose the
-camera's password afterwards (case 2 then applies).
+Both run with the `vtech-link` command (`recover`, `bridge`; recovery plan Part 4), not yet from Home
+Assistant. **Keep the handset switched off while the camera is in pairing mode**: a handset that connects
+then sends its own password, which ends pairing mode with the camera plain (kit 09 §7).
 
 ## Connection changes needed alongside (independent of the UI)
 
@@ -181,10 +181,10 @@ switch: it wants our key or another one, and it drops its sessions just after re
   the stored password, so the connect falls back to plain, is refused, and starts reauth, though nothing
   has changed and the camera goes back to normal when pairing mode ends. Known issue in
   `design-notes.md`; the fix is part of the plan.
-- **A round trip to plain and back can strand the handset.** While the camera was plain, the handset froze
-  mid-session after each reconnect; later it held none of the camera's password (kit 09 §7). Logging in
-  during pairing mode is the likely cause, not confirmed. The recovery text advises switching the handset
-  off during pairing mode.
+- **A round trip to plain and back stranded the handset once** (2026-12-07): it froze while the camera was
+  plain, and later held none of the camera's password. The handset's firmware gives no way for a login to
+  lose a password (kit 09 §7), so how it got there is not reconstructed; repeated handset "Reset Settings"
+  that day are the likeliest part of it. Live tests B and D cover a round trip with the handset off and on.
 - **A handset connected over the camera's SoftAP may not count.** The Parent unit sensor read off while
   a handset showed live view in peer-to-peer mode, and on once it was back on the home network. Seen
   once. If `0x75a` ignores SoftAP sessions, the five-minute check reports a working peer-to-peer handset

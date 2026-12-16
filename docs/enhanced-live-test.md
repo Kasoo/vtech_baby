@@ -2,61 +2,83 @@
 
 The opt-in switch is on `main` and unreleased. The run of 2026-12-07 (Results, below) showed the switch from
 Repairs works, but it switched with "no handset", and its plan's way back to plain (re-pair from the handset)
-turned out to be impossible. This plan covers what that run left open:
+turned out to be impossible. This plan covers what that run left open, with the `vtech-link` command
+(`vtech-link/recovery/`, installed with the Python package) doing the camera-side steps:
 
 - **A.** Pairing mode while Home Assistant runs: no reauth (recovery plan Part 1), and how soon the NAS can
-  reach the camera in pairing mode (decides whether Part 2 is worth building).
-- **B.** The way back to plain (route P in `enhanced-recovery-plan.md`) with the handset kept off, then
-  whether the handset reconnects to the plain camera. Last time it froze.
+  reach the camera in pairing mode (decides whether Part 2 is worth building). Also the first live run of
+  `search` and `probe`.
+- **B.** `recover` (route P) on the home network with the handset off, then the handset on a plain camera.
 - **C.** The switch with the handset connected, and the five-minute handset check.
+- **D.** The handset left on in pairing mode; `recover` over the camera's SoftAP; `bridge` (optional).
 
-**Needs:** the RM5754HD on firmware 4.2.5.9 or newer; the parent handset on 4.2.1.2 or newer; the owner at
-the camera and the handset throughout; a laptop with the `vtech-link` CLI and the camera's credentials,
-able to join the camera's SoftAP (as on 2026-12-07); the NAS instance.
+**Needs:** the RM5754HD on firmware 4.2.5.9 or newer; the parent handset on 4.2.1.2 or newer, not on USB
+power from a PC (it wedges its Wi-Fi at boot); the owner at the camera and the handset throughout; the NAS
+instance; a Linux laptop with 2.4 GHz Wi-Fi for D2. The camera's UID and password `K` (Home Assistant's
+entry; `docs/vtech-lan-kit/client/vtech_provision.py --env` from the QR prints them).
 
 **Start and end state:** camera enhanced, handset connected, Home Assistant connected. The camera is out of
 service only during the pairing-mode windows (about three minutes each).
 
+**The handset rule** (kit 09 §7): a handset that connects while the camera is in pairing mode logs in by the
+factory default and sends its own password at once, which ends pairing mode with the camera plain. So it is
+off from before each gesture until the camera has left pairing mode, except in D1, which tests exactly that.
+
 ## Before touching the camera (no downtime)
 
-**0. Install the build.** Copy `custom_components/vtech_baby` from `main` into the instance's
-`custom_components/` and restart Home Assistant. The installed `vtech-link` stays. If the integration came
-from HACS, reinstall it through HACS after the test.
+**0. Build and install.**
+- Wheels: `vtech-link/release.sh` for `x86_64-musl` (the HA container) and `x86_64-glibc` (the laptop),
+  from a committed tree.
+- NAS: copy `custom_components/vtech_baby` from `main` into the instance's `custom_components/`; install the
+  musl wheel in the container (`python3 -m uv pip install <wheel>`, AGENTS.md "Try an unpublished
+  vtech-link in HA"); restart Home Assistant. `vtech-link --help` in the container shows the commands. If the
+  integration came from HACS, reinstall it through HACS after the test.
+- Laptop: `uv venv -p python3 ~/vtl && uv pip install -p ~/vtl <glibc wheel>`, before leaving the home
+  network (D2 has no internet).
+- In each shell that runs the tool: `export VTECH_PWD=<K>` (or let it ask), and `UID=<the camera's UID>`.
+- Keep a tail of the Home Assistant log for each window, and note the wall-clock time of each gesture.
 
-**1. Baseline.** Entities live, Security mode sensor `enhanced`, Parent unit sensor on, no vtech_baby issue in
-Repairs, Reconfigure shows no switch option.
+**1. Baseline.**
+- `vtech-link search` (NAS container): lists the camera's UID and address. **First live run** of the
+  UID-less search; if it finds nothing, the rest still works (the connects search by UID).
+- `vtech-link probe $UID`: "enhanced, password accepted".
+- Home Assistant: entities live, Security mode sensor `enhanced`, Parent unit sensor on, no vtech_baby issue
+  in Repairs, Reconfigure shows no switch option. The handset shows live view.
 
 ## A. Pairing mode while Home Assistant runs (handset off)
 
-**2. Switch the handset off.** It stays off until step 5.
+**2. Switch the handset off.** It stays off until step 6.
 
-**3. Make the pairing gesture** (hold the pair button while powering the camera on, until "Ready to start
-pairing"; the light blinks green and orange). Note the time. Send nothing to the camera. From the NAS, run
-a LAN search every 2 s and note when the camera first answers.
+**3. Gesture, watched.** On the NAS: `vtech-link probe $UID --watch --wait 300`. Then the pairing gesture
+(hold the pair button while powering the camera on, until "Ready to start pairing"; the light blinks green
+and orange). The watch prints each change with its time: enhanced → unreachable → pairing mode →
+enhanced. It only logs in, which changes nothing.
 
 - **Pass:** Home Assistant logs that the camera is in pairing mode, starts no reauth, and its entities come
-  back by themselves once pairing mode ends (180 s after the gesture). The camera is still enhanced.
-- **Record:** seconds from the gesture to the first LAN answer.
+  back by themselves once pairing mode ends (180 s after the gesture). The camera is enhanced again.
+- **Record:** seconds from the gesture (the watch's "unreachable") to "pairing mode", and to "enhanced".
 
 **4. Repeat step 3 twice** for the timing. If the NAS reaches the camera with at least a minute of pairing
-mode left each time, Part 2 (route P from Reconfigure, over the LAN) is viable. Otherwise route P needs the
-SoftAP, which is Part 4's tool.
+mode left each time, Part 2 (route P from Reconfigure, over the LAN) is viable, and step 5 runs on the NAS.
+Otherwise step 5 runs from the laptop on the SoftAP (as D2).
 
-## B. Back to plain, handset still off
+## B. Back to plain with `recover`, handset still off
 
-**5. Route P.** Make the gesture. Within the window, from the laptop (on the LAN if step 4 says so, else on
-the camera's SoftAP): a keyless connect, log in as `admin` with the factory default, and send `0x332` with
-the camera's current password as the new one.
+**5. `vtech-link recover $UID`** on the NAS (or as D2). It reports the camera enhanced, says to make the
+gesture, waits for pairing mode, sends SETPASSWORD with `K`, and checks a keyless login with `K`.
 
-- **Pass:** `0x333` result 0. Home Assistant reconnects plain with no reauth, the Repairs offer appears, and
-  the Security mode sensor reads `plain`.
+- **Pass:** it ends "Done: the camera is plain". Home Assistant reconnects plain with no reauth, the
+  Repairs offer appears, and the Security mode sensor reads `plain`. `vtech-link probe $UID`: "plain,
+  password accepted".
 
-**6. Switch the handset on.**
+**6. Switch the handset on.** Expected from its firmware: it logs in plain with its current password (`K`)
+and sends nothing.
 
-- **Pass:** it connects to the plain camera and shows live view, and keeps it for ten minutes with no freeze.
-  The Parent unit sensor reads on.
-- **Fail (handset frozen or not connecting):** record it, recover the handset with the bridge (route B, as on
-  2026-12-07) and stop. The advice to keep the handset off during pairing mode is then not enough.
+- **Pass:** it connects and shows live view, and keeps it for ten minutes with no freeze. The Parent unit
+  sensor reads on. `probe` still says plain with `K`.
+- **Fail (not connecting):** it holds none of `K`; recover it with `vtech-link bridge $UID` (D3's step) and
+  record it. If it connects but the camera's password changes (`probe`: "plain, password refused"), it held
+  a pending password: give Home Assistant its QR code (route Q).
 
 ## C. Switch with the handset connected
 
@@ -64,27 +86,61 @@ the camera's current password as the new one.
 tick the confirmation, and note whether the handset's live view keeps playing or recovers on its own.
 
 **8. Check the result.** Diagnostics `plain: false`, entities live, Security mode sensor `enhanced`,
-Reconfigure no longer offers the switch.
+Reconfigure no longer offers the switch, `probe`: "enhanced, password accepted".
 
 **9. Wait five minutes.** No "parent handset hasn't reconnected" issue; the Parent unit sensor reads on.
 
 **10. Power-cycle the handset.** It reconnects by itself and shows live view.
 
+## D. Further tests (backlog for the same session)
+
+**D1. The handset left on in pairing mode** (camera enhanced, handset connected, as after step 10). Run
+`probe --watch` on the NAS and make the gesture with the handset on. Expected from its firmware: the
+handset logs in by the factory default as soon as the camera answers, and sends `K`; the camera leaves
+pairing mode early, plain with `K`.
+- **Pass:** the watch goes unreachable → (briefly) pairing mode → plain, well inside 180 s. The handset
+  reconnects; Home Assistant reconnects plain with no reauth and raises the offer.
+- **If the camera ends on another password** (`probe`: "plain, password refused"; Home Assistant asks for
+  credentials): the handset held a pending password. Give Home Assistant the handset's QR code (route Q).
+- If it passes, owners with a working handset have a way back to plain without the tool: the gesture with
+  the handset on. That goes into `RECOVERY.md`.
+- Then switch back to enhanced from Reconfigure (the entry point C doesn't cover), handset connected.
+
+**D2. `recover` over the camera's SoftAP** (the release test "tool over the SoftAP"; handset off). On the
+laptop: find the camera's network (`nmcli -f SSID,BSSID,CHAN dev wifi list | grep VTECH`), get its key
+with `~/vtl/bin/vtech-link softap-key <BSSID>`, join it, then `vtech-link search --ip 192.168.71.1` and
+`vtech-link recover $UID --ip 192.168.71.1`. Pass as step 5. Rejoin the home network; handset on; switch
+back to enhanced from Repairs.
+
+**D3. `bridge`** (optional; it ends with the handset's password in Home Assistant through its QR). Make a
+stranded handset on purpose:
+1. Handset off. Change the camera's password from our side: the dev CLI's `ioctrl` with `0x332`
+   {old = `K`, new = `K2`} (`VTECH_IOCTRL_HEX`), then give Home Assistant `K2` (Reconfigure, typed).
+2. Handset on: it holds `K` and older ones, so it gets "wrong key" and never connects. `probe` with `K2`
+   still says enhanced, accepted.
+3. `VTECH_PWD=K2 vtech-link bridge $UID`, handset near the camera. Expected: the handset logs in by the
+   factory default and sends its current password, `K`; the tool reports the takeover.
+4. Home Assistant then asks for credentials: the handset's QR code (or `K`, typed). If the camera leaves
+   the home Wi-Fi, "Configure Wi-Fi" on the handset.
+- Also run `bridge` once with the handset off, to see it put `K2` back after its wait (`--wait 60`).
+
 ## Left out, and why
 
-- **The switch from Reconfigure.** It runs the same steps as the Repairs fix and is covered offline.
-- **The failure outcomes** (locked out, no answer, still plain, handset gone). They can't be caused safely
-  on a working camera. The offline tests cover each of them.
+- **The failure outcomes of the switch** (locked out, no answer, still plain, handset gone). They can't be
+  caused safely on a working camera. The offline tests cover each of them.
 - **The reset gesture (route X).** It deletes the camera's recordings and settings; run it separately, with
   the owner's say.
-- **The bridge from Home Assistant (Part 3).** Not built.
+- **The bridge from Home Assistant (Part 3).** Not built; D3 runs it by hand.
 
 ## Risks
 
-- **The handset is stranded** (step 6 or 10): recover it with the bridge by hand, as on 2026-12-07. If the
-  camera then leaves the home Wi-Fi, "Configure Wi-Fi" on the handset brings it back.
-- **The camera locks out** at step 7: route P over the SoftAP, with the password Home Assistant holds.
-- **Step 5 misses the window:** pairing mode ends with no change; make the gesture again.
+- **The handset is stranded** (step 6 or 10): `vtech-link bridge`. If the camera then leaves the home Wi-Fi,
+  "Configure Wi-Fi" on the handset brings it back.
+- **The camera locks out** at step 7: `vtech-link recover`, over the SoftAP if need be.
+- **`recover` misses the window:** pairing mode ends with no change; run it again and make the gesture again.
+- **A `bridge` stopped before it put the password back** (the dev CLI stopped mid-wait, a `kill -9`, or the
+  camera unreachable; the Python command restores on Ctrl-C, SIGTERM and SIGHUP): `probe` then says
+  "enhanced, on the factory default password"; run `vtech-link bridge $UID --restore` once it answers.
 
 ## Results
 

@@ -68,6 +68,12 @@ so it is expected to carry over, but it has not been exercised in plain mode.
 `IOTC_Set_LanSearchPort(32762)` is required for LAN discovery: the camera answers the LAN-search
 broadcast on UDP 32762 only, and the SDK's default is 32761 (`00-prerequisites.md`, "Host / networking").
 
+**Searching without a UID.** The SDK's general LAN search (`IOTC_Lan_Search2_Ex`) broadcasts the same 88-byte
+`0x0601` probe with the UID, the session token and the authKey all zero (and the session fields after the SDK
+version zero too). The camera answers it with a `0x602` reply carrying its UID at `+0x10`, as both reply
+forms do (which form it uses for this probe is not characterised). A client can learn the UID of every camera on the segment this way, on the home network or on a
+camera's SoftAP (`07-wifi-pairing.md` §2).
+
 After `avClientStartEx` returns a non-negative AV channel index, the session is ready for `avSendIOCtrl`
 / `avRecvIOCtrl` (see `20-ioctrl-framework.md`) and for starting media (see `40-media-streaming.md`).
 

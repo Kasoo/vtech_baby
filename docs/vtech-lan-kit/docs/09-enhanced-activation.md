@@ -210,22 +210,38 @@ enhanced camera only when **both** hold:
 If either fails the parent is refused with `-68` (result 5) and, unlike a keyless client, **does not
 fall back to plain**.
 
-**How a handset connects.** It keeps several stored AV passwords for each camera (the current one and
-others from earlier re-keying) and tries the authKey derived from each in turn, then the one derived from
-the factory default password. Only result 6 (`-69`) makes it retry keyless. A handset whose stored
-passwords no longer include the camera's `K` is refused with result 5 every time and never connects; it
-keeps searching. A handset can come to hold the wrong passwords without the camera changing, for example
-by logging in while the camera is in pairing mode (which accepts only the factory default). How it updates
-its stored passwords in that case is **not characterised**, so keep handsets switched off while a camera
-is in pairing mode.
+**How a handset connects.** It keeps up to three stored AV passwords per camera: a pending new one, the
+current one and a backup (the one before). On each connect it tries the authKey derived from each in turn
+(new, current, backup), then the one derived from the factory default password. Result 6 (`-69`) makes it
+retry keyless, with the same passwords in the same order at the AV login. A login never changes the stored
+passwords. A handset whose stored passwords no longer include the camera's `K` is refused with result 5
+every time and never connects; it keeps searching.
 
-**Recovering such a handset.** Set the camera's password to the factory default with `0x332`
-(`oldpasswd` = `K`) over a session that knows `K`. An enhanced camera stays enhanced and re-derives its
-authKey from the default, which the handset tries, so it connects. It then re-keys the camera: a `0x332`
-with a new password of its own, and a `0x342` with its own network settings (with none, the camera leaves
-its network until the handset is given one). Every other client then needs the handset's new password, for
-example from its pairing QR. Until the handset takes over, the camera is on the factory default password,
-so do not leave it there.
+**A handset sets the camera's password on its own.** When its login succeeds by the backup or the factory
+default password, or while it holds a pending new password, the handset sends `0x332` right after logging
+in, with the pending password, or else its current one. On a confirmation (`0x333` result 0) its current
+password becomes the backup and the sent one its current. So after a successful connect the camera holds
+the handset's current password. Two cases matter:
+
+- **In pairing mode** the handset logs in by the factory default (the only password pairing mode accepts),
+  so it always sends `0x332`. A handset in step with the camera sends `K`: the camera leaves pairing mode,
+  plain, with `K` unchanged (the §5 route, run by the handset). A handset with a pending password sends
+  that instead: the camera leaves pairing mode plain, with a password only the handset holds.
+- **A pending password** (which the handset's "Reset Settings" creates) is also sent on an ordinary
+  connect, outside pairing mode. The camera then takes the handset's password and keeps its mode, and every
+  other client needs the new password.
+
+So keep handsets switched off while a camera is in pairing mode, unless the handset is meant to end it.
+`0x342` is not part of a connect: the handset sends its network settings only after it has itself joined a
+new network, or from its menus.
+
+**Recovering a handset that holds none of the camera's password.** Set the camera's password to the factory
+default with `0x332` (`oldpasswd` = `K`) over a session that knows `K`. An enhanced camera stays enhanced
+and re-derives its authKey from the default, which the handset tries, so it connects, and then sends `0x332`
+with its pending or current password (above). It may also send its network settings with `0x342`, after
+which the camera leaves its network until the handset is given one. Every other client then needs the
+handset's password, for example from its pairing QR. Until the handset takes over, the camera is on the
+factory default password, so do not leave it there.
 
 **A handset cannot re-pair a camera it already holds, if that is its only camera.** Adding a camera skips
 any camera whose SoftAP name matches one it holds, removing a camera is refused while only one is held,
