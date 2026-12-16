@@ -1467,6 +1467,8 @@ async def test_the_repairs_offer_runs_the_same_switch(hass: HomeAssistant, fake)
     async def fix(hass, r, data=None):
         return await flows.async_configure(r["flow_id"], data)
     r = await through_to_switch(hass, r, configure=fix, parent="none")
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "enhanced_enabled"
+    r = await fix(hass, r, {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert (entry.data[CONF_PLAIN], entry.data[CONF_AUTHKEY]) == (False, KEY)
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
