@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 CARGO = ROOT / "vtech-link/Cargo.toml"
 LOCKS = (ROOT / "vtech-link/Cargo.lock", ROOT / "vtech-link/fuzz/Cargo.lock")
 MANIFEST = ROOT / "custom_components/vtech_baby/manifest.json"
-LOCKED_CRATES = ("vtech-link-cli", "vtech-link-core", "vtech-link-py", "vtech-link-sim")
+LOCKED_CRATES = ("vtech-link-cli", "vtech-link-core", "vtech-link-py", "vtech-link-recovery", "vtech-link-sim")
 PIN = "vtech-link=="
 
 
