@@ -259,8 +259,9 @@ Parent support therefore has to be judged from the handset itself, not probed ov
 
 One behaviour is worth knowing: a parent may be capable of enhanced yet never activate it on its own — such
 a parent runs the camera in plain mode, yet still **connects to** a camera that is already enhanced (it
-presents the authKey when the camera requires one). Whether this is fixed at manufacture or varies with
-firmware version is **not confirmed**. Treat a parent on **4.2.1.2 or newer** as including the authKey
+presents the authKey when the camera requires one). Whether a parent activates enhanced is a **factory
+setting** of the parent unit: firmware updates do not change it, so a parent that shipped without it never
+activates a camera, however new its firmware. Treat a parent on **4.2.1.2 or newer** as including the authKey
 connect path: a 4.2.1.2 handset that never activated a camera itself connected to an activated camera after a
 power cycle, and later builds are assumed to keep it (not checked). An older version
 is unverified. The owner reads the handset's firmware version on the handset

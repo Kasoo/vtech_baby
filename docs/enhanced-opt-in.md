@@ -16,7 +16,8 @@ What it costs:
 
 - **Undoing it takes the camera's pair button.** No message turns enhanced mode off by itself. With the
   camera in pairing mode, a SETPASSWORD with its own password returns it to plain and changes nothing
-  else (kit 07 §4.3, 09 §5). Home Assistant doesn't offer that yet (`enhanced-recovery-plan.md`).
+  else (kit 07 §4.3, 09 §5). Home Assistant will not offer it, since it needs the camera's SoftAP; the
+  `vtech-link` tools do (`RECOVERY.md`).
 - **It applies to every client of the camera**, including the VTech parent handset. A handset on
   **4.2.1.2 or newer** presents the authKey on every connect, derived from the AV password it logs in
   with, so it reconnects on its own. This was confirmed on a real camera (4.2.5.9) with a 4.2.1.2
@@ -110,9 +111,9 @@ nothing reaches the camera before the last one.
 
 ## The recovery procedure (shown before the switch and on every failure)
 
-The integration's text points at the README's "Enhanced security" section, which gives both routes
+The integration's text points at the recovery guide, `RECOVERY.md` (`RECOVERY_URL`), which gives both routes
 below. (It used to say to re-pair the camera from the handset, which a handset can't do while the camera
-is its only one, kit 09 §7.) Running them from Home Assistant is planned (`enhanced-recovery-plan.md`).
+is its only one, kit 09 §7.)
 
 What actually recovers each case (kit 09 §5 and §7):
 
@@ -125,9 +126,11 @@ What actually recovers each case (kit 09 §5 and §7):
    camera's password to the factory default; the handset connects with it and re-keys the camera with a
    password of its own, and Home Assistant then needs the handset's new pairing QR (Reconfigure).
 
-Both run with the `vtech-link` command (`recover`, `bridge`; recovery plan Part 4), not yet from Home
-Assistant. **Keep the handset switched off while the camera is in pairing mode**: a handset that connects
-then sends its own password, which ends pairing mode with the camera plain (kit 09 §7).
+Both run with the `vtech-link` command (`recover`, `bridge`; recovery plan Part 4). They stay outside Home
+Assistant by design (owner decision 2026-12-16): in pairing mode the camera is often reachable only on its own
+SoftAP, so recovery always needs a computer that joins it. **Keep the handset switched off while the camera
+is in pairing mode**: a handset that connects then sends its own password, which ends pairing mode with the
+camera plain (kit 09 §7).
 
 ## Connection changes needed alongside (independent of the UI)
 
@@ -177,9 +180,9 @@ switch: it wants our key or another one, and it drops its sessions just after re
 
 Live results: `enhanced-live-test.md`.
 
-- **Recovery isn't in Home Assistant.** The `vtech-link` tools do it (`recover`, `bridge`, both run live),
-  following the user guide, `RECOVERY.md`. Route P needs the camera's SoftAP: the camera is often off the
-  home network in pairing mode.
+- **Recovery stays outside Home Assistant (decided 2026-12-16).** Route P needs the camera's SoftAP, since
+  the camera is often off the home network in pairing mode. The `vtech-link` tools do it (`recover`,
+  `bridge`, both run live), following the user guide, `RECOVERY.md`.
 - **Pairing mode handling is not seen live.** Home Assistant started no reauth, but never reached the camera
   while it was in pairing mode.
 - **A round trip to plain and back stranded the handset once** (2026-12-07), cause not reconstructed. It did

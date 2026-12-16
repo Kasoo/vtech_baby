@@ -1,6 +1,10 @@
-# Plan: recovery from enhanced mode inside Home Assistant
+# Plan: recovery from enhanced mode
 
-Status: **plan**. Part 1 is built; Part 4 (the emergency tool) is built as the `vtech-link` command and run live (2026-12-16); Part 5, the recovery guide, is written (`RECOVERY.md`). Parts 2 and 3 are not built; Part 2 over the LAN is not viable. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
+Status: **done**. Part 1 is built; Part 4 (the emergency tool) is built as the `vtech-link` command and run live
+(2026-12-16); Part 5, the recovery guide, is written (`RECOVERY.md`). **Parts 2 and 3 will not be built** (owner
+decision 2026-12-16): the live tests showed that recovery always needs a client on the camera's own SoftAP, since
+the camera is often off the home network in pairing mode, so it stays with the tool and out of Home Assistant.
+They are kept below as the record of what was considered. It follows `enhanced-opt-in.md` ("The recovery procedure") and the live run in
 `enhanced-live-test.md`. The protocol facts are in the kit: `07-wifi-pairing.md` §2 and §4.3, and
 `09-enhanced-activation.md` §5 and §7.
 
@@ -23,7 +27,7 @@ The aim is that no scenario leaves an owner locked out of their own camera.
 | **P**: pairing-mode reset | Pair button, then a keyless login as `admin` / factory default and `0x332` with a password of the owner's choice. The camera is plain with that password (kit 09 §5). With the camera's own password nothing else changes. | The owner at the camera; a client that reaches it within the 180 s, on the home LAN or the camera's SoftAP; a tool. | Yes, over the SoftAP (2026-12-07), by hand | Once released: `vtech-link recover` (Part 4) |
 | **H**: handset in pairing mode | A handset in step with the camera, on during pairing mode, logs in by the factory default and sends its own password, `K`: route P with no tool (kit 09 §7). A handset with a pending password sends that instead (then route Q for Home Assistant). | A handset that connects. | No (firmware reading; live test D1) | Yes, if D1 confirms it |
 | **Q**: handset QR | The handset's "Connect mobile phone" QR carries the camera's current password; Reconfigure takes it. | A handset that connects. | Yes (2026-12-07) | Yes (Reconfigure) |
-| **B**: bridge | `0x332` to the factory default; the handset connects with it and sends the camera its own password; then route Q (kit 09 §7). | A client that holds the password (Home Assistant), the handset on and near the camera. | Once, by hand | `vtech-link bridge`, once released (Part 3 planned in Home Assistant) |
+| **B**: bridge | `0x332` to the factory default; the handset connects with it and sends the camera its own password; then route Q (kit 09 §7). | A client that holds the password (Home Assistant), the handset on and near the camera. | Once, by hand | `vtech-link bridge`, once released |
 | **D**: default login | A camera on the factory default needs no pairing mode: any client logs in and sets a password (kit 07 §2). | A client on the LAN or SoftAP. | Yes | No: a tool |
 | **F**: handset Wi-Fi | The handset's "Configure Wi-Fi" puts the camera back on the home network. | A handset that connects. | Yes (2026-12-07) | Yes (on the handset) |
 | **W**: wait | Pairing mode ends after 180 s with no change (kit 07 §2). | Nothing. | Yes | Yes |
@@ -42,7 +46,7 @@ The aim is that no scenario leaves an owner locked out of their own camera.
 | 7 | Nobody holds the password | Row 6 with no working handset (no handset at all, or row 4 or 5) | Nobody | P with a new password, then add the camera with typed credentials (its UID from LAN search) | No (P) |
 | 8 | Pairing mode while Home Assistant runs | The gesture, deliberate or not | Nobody for 180 s | W (Part 1 keeps Home Assistant from asking for credentials). A handset that is on ends it early, plain (route H); with a pending password, then Q. | Yes, once Part 1 is seen live |
 | 9 | The handset changes the password | A Wi-Fi change from the handset | The handset | Q (Home Assistant asks for credentials) | Yes |
-| 10 | Bridge left on the factory default | Home Assistant stopped mid-bridge, or the handset never took over | Anyone who knows the default | Home Assistant restores the password on load (Part 3 design); else D. An exposure, not a lockout. | n/a (Part 3 unbuilt) |
+| 10 | Bridge left on the factory default | Home Assistant stopped mid-bridge, or the handset never took over | Anyone who knows the default | `bridge` restores the password on timeout or a signal; if it was killed first, D. An exposure, not a lockout. | Once released (`bridge`) |
 | 11 | Camera off the home Wi-Fi | The handset sent its own Wi-Fi settings (after B), or the network changed | Clients on its SoftAP | F. Without a working handset there is no confirmed route: SETWIFI from any other client is not characterised (kit 07). The same holds in plain mode. | Only with a handset |
 | 12 | Reset gesture | Deliberate or accidental long hold | Unknown | If it keeps the password and network: everyone reconnects plain. If not: row 7 or 11. | Unknown |
 
@@ -67,10 +71,9 @@ The aim is that no scenario leaves an owner locked out of their own camera.
 
 1. The emergency tool for route P (Part 4) and the recovery guide (Part 5), shipped with the release that
    offers the switch. The tool covers rows 1, 2, 5 and 7 even when Home Assistant is gone.
-2. Part 1 seen live; the LAN-reachability timing decides whether Part 2 (P from Reconfigure) is worth
-   building.
-3. Part 3 (B) later, with the default-password window kept short.
-4. Characterise the reset gesture (route X) when the owner accepts losing the camera's settings.
+2. Part 1 seen live. (The LAN-reachability check was to decide Part 2; it came out against, and Parts 2 and 3
+   are not to be built: see Status.)
+3. Characterise the reset gesture (route X) when the owner accepts losing the camera's settings.
 
 ## Part 1: don't start reauth for pairing mode (prerequisite, a bug fix)
 
@@ -97,6 +100,9 @@ This also gives Part 2 its detector.
 
 ## Part 2: Reconfigure → "Return to plain mode"
 
+**Not to be built** (owner decision 2026-12-16; see Status and "Reachability" below). Route P is `vtech-link
+recover` over the SoftAP.
+
 Shown while the entry is enhanced, beside the credential options.
 
 1. **Explain.** Enhanced mode turns off; the camera's password stays the same; Home Assistant and the
@@ -122,6 +128,9 @@ mode. It was reached over the LAN in pairing mode once (2026-12-07). Route P nee
 kit tool (Part 4).
 
 ## Part 3: Reconfigure → "Reconnect the parent handset"
+
+**Not to be built** (owner decision 2026-12-16): recovery stays with the tool (see Status). Route B is `vtech-link
+bridge`, which keeps the default-password window short and restores the password itself.
 
 For a handset that has stopped connecting while Home Assistant still connects (the handset holds none
 of the camera's password, kit 09 §7).
@@ -204,7 +213,7 @@ already installs: an owner whose Home Assistant runs uses it from the HA contain
 and anyone else runs `uvx vtech-link`. Option 1's downloads would come with unsigned-binary warnings on
 Windows and macOS. Its limits: Linux with Python 3.13 or newer (`uvx` fetches one), so the SoftAP case needs
 a Linux laptop. Wheels for macOS and Windows (lowering `abi3-py313`) would lift that, if owners need it.
-Part 2 can come on top if test A allows it.
+Option 3 is out: Part 2 is not to be built.
 
 **Widened** (owner, 2026-12-16): a Windows x86_64 wheel, cross-compiled from Linux with maturin's built-in
 cargo-xwin (`release.sh`, set `x86_64-windows`), offered on a best-endeavours basis: built in CI, never run. No
@@ -237,7 +246,6 @@ It is written for an owner who is stuck, so it starts from their situation, not 
    | Emergency tool, home network | The camera's pair button and power; a computer on the same network as the camera, able to run the tool (platforms as decided above); the camera's password, or a new one to give it |
    | Emergency tool, camera's Wi-Fi | As above, but a computer with 2.4 GHz Wi-Fi, near the camera, that can join a WPA2 network; the tool installed beforehand, since joining the camera's Wi-Fi drops the internet |
    | Handset QR | A handset that connects; Home Assistant's Reconfigure |
-   | Reconnect the handset (Part 3, when built) | Home Assistant connected to the camera; the handset on, near the camera and set up on the home Wi-Fi |
    | Handset "Configure Wi-Fi" | A handset that connects |
 
 4. **What doesn't work**, so nobody tries it: re-pairing a camera that is the handset's only one, and
@@ -246,8 +254,7 @@ It is written for an owner who is stuck, so it starts from their situation, not 
 
 Strings to repoint at it: the intro (`enhanced`), the confirm step and its checkbox ("I can reach the camera
 to press its pair button, and have a computer that can run the emergency tool"), `enhanced_locked_out`,
-`enhanced_unknown`, `parent_not_reconnected`. When Parts 2 and 3 ship, the guide names their Reconfigure
-entries as the first choice and the tool as the fallback.
+`enhanced_unknown`, `parent_not_reconnected`.
 
 ## Order
 
@@ -262,7 +269,5 @@ Superseded by "Proposed order" above, now that Part 4 is a release blocker; kept
 
 - Pairing mode reachable over the LAN: a few gestures, watching from the NAS.
 - Part 1: a gesture while Home Assistant runs; no reauth, and the entities come back after the timeout.
-- Part 2 end to end, with the handset off, then switched on afterwards (plain).
-- Part 3 end to end, with the handset on the home Wi-Fi, and its QR into Reconfigure.
 - The emergency tool: once on the home network, once over the camera's SoftAP, from each platform it ships for
   that is to hand.
