@@ -176,7 +176,7 @@ The first release is `0.3.0`, counting the two earlier designs: `0.1.0` was the 
 drop-in SDK. Don't tag those numbers: any `X.Y.Z` tag starts a release pipeline.
 
 1. `./set_version.py X.Y.Z`, commit, then push the commit and the tag to GitLab. Its pipeline checks the versions, builds and tests the wheels, and `gitlab-release` creates the GitLab
-   release: the four wheels, the sdist, `SHA256SUMS` and `REVISION`, stored in the package registry because job
+   release: the five wheels (four Linux, one Windows), the sdist, `SHA256SUMS` and `REVISION`, stored in the package registry because job
    artifacts expire. CI holds no PyPI or GitHub credentials.
 2. `./publish.sh --dry-run X.Y.Z` downloads and verifies the release: checksums, revision against the tag, one
    wheel per target and one sdist, the manifest's version and pin, `twine check`, and any file already on PyPI.

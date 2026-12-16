@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build the _vtech_link Python module for each target, each in a container for its libc:
 #
-#   ./release.sh [SET...]      SET: x86_64-glibc aarch64-glibc x86_64-musl aarch64-musl sdist
-#                              (default: the four wheel sets)
+#   ./release.sh [SET...]      SET: x86_64-glibc aarch64-glibc x86_64-musl aarch64-musl x86_64-windows sdist
+#                              (default: the four Linux wheel sets)
 #
 # glibc builds in manylinux2014 (glibc 2.17), so the module loads on any glibc host since; musl builds in
 # Alpine 3.24 (Home Assistant's base), linked dynamically. A set for the host's arch builds natively. On an
@@ -17,6 +17,11 @@
 # maturin's auditwheel check covers the glibc sets. The musl sets skip it (it would graft libgcc_s), so every set is
 # checked here to need no library other than libc, libgcc_s and the glibc split-outs.
 #
+# The x86_64-windows set cross-compiles on an x86_64 host in Debian with clang and lld, through maturin's
+# built-in cargo-xwin, which downloads the MSVC CRT and Windows SDK import libraries (cached in /cache/xwin). It
+# writes dist/x86_64-windows/_vtech_link.pyd and its wheel, and checks the module imports no DLL beyond
+# Python's stable ABI, the C runtime and system DLLs. It is built but never run in CI.
+#
 # The sdist set writes dist/sdist/*.tar.gz (maturin sdist, built twice and compared), then builds a wheel
 # from it in a clean venv and imports the module, which proves the sdist builds on its own (it fetches
 # crates and the patched dimpl over the network, as a user's build would).
@@ -24,6 +29,7 @@ set -e
 export LC_ALL=C
 HERE=$(cd "$(dirname "$0")" && pwd)
 ALPINE=docker.io/library/alpine:3.24
+DEBIAN=docker.io/library/debian:trixie
 CROSS=ghcr.io/rust-cross
 MATURIN=${MATURIN:-1.16.0}
 [ $# -gt 0 ] || set -- x86_64-glibc aarch64-glibc x86_64-musl aarch64-musl
@@ -103,7 +109,59 @@ python3 -m venv /tmp/check && cd /tmp && /tmp/check/bin/pip install -q /dist/*.t
 /tmp/check/bin/python -I -c "import _vtech_link; print(\"sdist builds and imports:\", _vtech_link.__name__)"
 '
 
+# Runs inside Debian for the x86_64-windows set: /src is the source, /cache the cache, /dist the output.
+WINDOWS='
+set -eu
+export CARGO_HOME=/cache/cargo RUSTUP_HOME=/cache/rustup PIP_CACHE_DIR=/cache/pip XWIN_CACHE_DIR=/cache/xwin PATH=/cache/cargo/bin:$PATH
+apt-get update -qq && apt-get install -y -qq --no-install-recommends clang lld llvm python3 python3-venv curl ca-certificates git >/dev/null
+# Two builds match only without the link time (/Brepro puts a content hash there) and the PDB record, whose GUID
+# is random (/DEBUG:NONE; the module ships stripped, with no PDB).
+export RUSTFLAGS="--remap-path-prefix=/src=. --remap-path-prefix=/cache/cargo=/cargo -C link-arg=/Brepro -C link-arg=/DEBUG:NONE"
+chan=$(sed -n "s/^channel *= *\"\(.*\)\"/\1/p" /src/rust-toolchain.toml)
+[ -x /cache/cargo/bin/rustup ] || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none >/dev/null 2>&1
+rustup -q toolchain install "$chan" --profile minimal --target x86_64-pc-windows-msvc
+export RUSTUP_TOOLCHAIN=$chan
+python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q "maturin==$MATURIN"
+export PATH=/tmp/venv/bin:$PATH
+echo "$(rustc -V), $(maturin -V), $(clang --version | head -1)"
+build() {
+  rm -rf /src/target
+  (cd /src && maturin build --release --strip --locked --target x86_64-pc-windows-msvc -m py/Cargo.toml -o /src/target/wheels) >&2
+  python3 -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); n=[n for n in z.namelist() if n.endswith(\"_vtech_link.pyd\")]; assert len(n)==1, z.namelist(); open(sys.argv[2],\"wb\").write(z.read(n[0]))" \
+    /src/target/wheels/*.whl "$1"
+  cp /src/target/wheels/*.whl "$2"
+}
+mkdir -p /dist /tmp/second
+build /dist/_vtech_link.pyd /dist
+build /tmp/second.pyd /tmp/second
+if cmp -s /dist/_vtech_link.pyd /tmp/second.pyd && cmp -s /dist/*.whl /tmp/second/*.whl; then echo "reproducible: yes"; else echo "reproducible: NO"; fi
+# Python stable ABI, the C runtime (Python ships vcruntime140) and system DLLs only.
+llvm-objdump -p /dist/_vtech_link.pyd | sed -n "s/^ *DLL Name: //p" | tr A-Z a-z | sort > /dist/needed.txt
+badneed=$(grep -Ev "^(python3\.dll|vcruntime140(_1)?\.dll|api-ms-win-[a-z0-9-]*\.dll|kernel32\.dll|ntdll\.dll|ws2_32\.dll|bcrypt\.dll|bcryptprimitives\.dll|advapi32\.dll|iphlpapi\.dll|userenv\.dll|secur32\.dll)$" /dist/needed.txt || true)
+[ -z "$badneed" ] || { echo "unexpected DLL imports:"; echo "$badneed"; exit 1; }
+'
+
 for set in "$@"; do
+  if [ "$set" = x86_64-windows ]; then
+    [ $HOST_ARCH = x86_64 ] || { echo "$set needs an x86_64 host" >&2; exit 2; }
+    echo "== $set ($DEBIAN, cargo-xwin)"
+    work="$HERE/build/src/$set"
+    out="$HERE/dist/$set"
+    cache="$HERE/build/cache/$set"
+    rm -rf "$work" "$out"
+    mkdir -p "$work" "$out" "$cache"
+    if [ -n "$WORKTREE" ]; then
+      tar -C "$HERE" --exclude=./target --exclude=./dist --exclude=./build -cf - . | tar -C "$work" -xf -
+    else
+      git -C "$TOP" archive "$REV:${HERE#$TOP/}" | tar -C "$work" -xf -
+    fi
+    podman run --rm --arch "$platform" $RUN_OPTS -e MATURIN="$MATURIN" -e VTECH_LINK_REV="$(git -C "$HERE" rev-parse --short=12 "$REV")" -e SOURCE_DATE_EPOCH="$EPOCH" \
+      -v "$work":/src:z -v "$cache":/cache:z -v "$out":/dist:z -w /src "$DEBIAN" sh -c "$WINDOWS"
+    rm -rf "$work"
+    echo "needed: $(tr '\n' ' ' < "$out/needed.txt")"
+    (cd "$out" && ls -l _vtech_link.pyd | awk '{print "size:", $5}' && sha256sum _vtech_link.pyd)
+    continue
+  fi
   if [ "$set" = sdist ]; then
     echo "== sdist ($ALPINE)"
     work="$HERE/build/src/sdist"

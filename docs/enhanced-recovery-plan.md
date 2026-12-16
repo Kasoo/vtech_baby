@@ -206,11 +206,17 @@ Windows and macOS. Its limits: Linux with Python 3.13 or newer (`uvx` fetches on
 a Linux laptop. Wheels for macOS and Windows (lowering `abi3-py313`) would lift that, if owners need it.
 Part 2 can come on top if test A allows it.
 
+**Widened** (owner, 2026-12-16): a Windows x86_64 wheel, cross-compiled from Linux with maturin's built-in
+cargo-xwin (`release.sh`, set `x86_64-windows`), offered on a best-endeavours basis: built in CI, never run. No
+macOS wheel (GitLab's hosted macOS runners need a paid tier); `RECOVERY.md` tells Mac owners they may build from
+the sdist with rustup and uv, unsupported. The code compiles for `x86_64-pc-windows-msvc` and both Apple targets
+(`cargo check` and clippy, 2026-12-16).
+
 ## Part 5: the recovery guide, linked from the switch
 
 **Done** (2026-12-16): `RECOVERY.md`, with `RECOVERY_URL` and every string pointing at it. As planned, except: route
 P runs over the camera's SoftAP only (the home network is not reliable in pairing mode); route H is listed under
-"What doesn't work"; `bridge` tells the owner to power-cycle the handset; the platforms are Linux only (Part 4).
+"What doesn't work"; `bridge` tells the owner to power-cycle the handset; the platforms are Linux, and Windows untested (Part 4).
 
 A user-facing `RECOVERY.md` at the repo root, beside `CREDENTIALS.md` and `COMPATIBILITY.md`. `RECOVERY_URL`
 (`const.py`, now the README's "Enhanced security" section) points at it, so every screen of the switch and

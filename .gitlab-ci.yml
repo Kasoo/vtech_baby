@@ -84,7 +84,7 @@ pytest:
   script:
     - vtech-link/release.sh $SETS $EXTRA
     - vtech-link/tools/ha_import_check.sh $SETS
-    - (cd vtech-link/dist && sha256sum */_vtech_link.abi3.so > SHA256SUMS-$ARCH && echo "$CI_COMMIT_SHA" > REVISION-$ARCH)
+    - (cd vtech-link/dist && sha256sum */_vtech_link.abi3.so */_vtech_link.pyd 2>/dev/null > SHA256SUMS-$ARCH; echo "$CI_COMMIT_SHA" > REVISION-$ARCH)
   artifacts:
     paths: [vtech-link/dist/]
     expire_in: 90 days
@@ -95,7 +95,7 @@ build-x86_64:
   variables:
     ARCH: x86_64
     SETS: x86_64-glibc x86_64-musl
-    EXTRA: sdist
+    EXTRA: x86_64-windows sdist   # built, not import-checked: no Windows runner here
   cache:
     key: build-x86_64
     paths: [vtech-link/build/cache/]

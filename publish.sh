@@ -70,8 +70,8 @@ rev=$(git rev-parse "$tag^{commit}")
 (cd "$work" && sha256sum --quiet -c SHA256SUMS) || die "checksum mismatch"
 
 # One wheel per target and one sdist, listed in SHA256SUMS, all one version.
-[ "$(wc -l < "$work/SHA256SUMS")" -eq 5 ] || die "expected 4 wheels and an sdist in SHA256SUMS"
-for pattern in '*manylinux*_x86_64.whl' '*manylinux*_aarch64.whl' '*musllinux*_x86_64.whl' '*musllinux*_aarch64.whl' '*.tar.gz'; do
+[ "$(wc -l < "$work/SHA256SUMS")" -eq 6 ] || die "expected 5 wheels and an sdist in SHA256SUMS"
+for pattern in '*manylinux*_x86_64.whl' '*manylinux*_aarch64.whl' '*musllinux*_x86_64.whl' '*musllinux*_aarch64.whl' '*win_amd64.whl' '*.tar.gz'; do
   # shellcheck disable=SC2086
   [ "$(cd "$work" && ls $pattern 2>/dev/null | wc -l)" -eq 1 ] || die "expected one file matching $pattern"
 done

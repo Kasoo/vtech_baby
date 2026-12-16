@@ -76,7 +76,7 @@ dimpl = { git = "https://github.com/algesten/dimpl", rev = "e341a902854d96e1ab8a
 - Before this, builds used our fork (`Kasoo/dimpl`, tag `vtech-0.9.0-psk.1`); upstream merged the suite and
   the ServerKeyExchange checks it carried.
 
-## The four builds (R35)
+## The release builds (R35)
 
 | Build | Image | Target | Wheel tag (for reference) |
 |---|---|---|---|
@@ -84,6 +84,15 @@ dimpl = { git = "https://github.com/algesten/dimpl", rev = "e341a902854d96e1ab8a
 | `aarch64-glibc` | `ghcr.io/rust-cross/manylinux2014-cross:aarch64` + rustup (cross, glibc 2.17 sysroot) | `aarch64-unknown-linux-gnu` | manylinux2014 |
 | `x86_64-musl` | `docker.io/library/alpine:3.24` + rustup | `x86_64-unknown-linux-musl`, `-C target-feature=-crt-static` | musllinux_1_2 |
 | `aarch64-musl` | `ghcr.io/rust-cross/rust-musl-cross:aarch64-musl` + rustup (cross) | `aarch64-unknown-linux-musl`, `-crt-static` | musllinux_1_2 |
+| `x86_64-windows` | `docker.io/library/debian:trixie` + rustup, clang, lld (cross, maturin's built-in cargo-xwin) | `x86_64-pc-windows-msvc`, `/Brepro /DEBUG:NONE` | win_amd64 |
+
+- **Windows** (since 2026-12-16) is for the recovery tools only (`RECOVERY.md`); Home Assistant never loads it.
+  It is built and checked, never run: no CI job runs Windows. cargo-xwin downloads Microsoft's CRT and SDK import
+  libraries at build time; none of it is shipped, and the module links the C runtime dynamically
+  (`vcruntime140.dll`, which every python.org Python ships). `release.sh` checks its DLL imports against an
+  allowlist (Python's stable ABI `python3.dll`, the C runtime, system DLLs). It is reproducible only with
+  `/Brepro` (a content hash in place of the link time) and `/DEBUG:NONE` (no PDB record, whose GUID is random).
+  macOS has no build: GitLab's hosted macOS runners need a paid tier. The code compiles for both Apple targets.
 
 - Built with **maturin** 1.16.0 from pip (`maturin build --release --strip --locked --compatibility <tag>`),
   with the toolchain pinned by `rust-toolchain.toml` installed by rustup in every container (Alpine's own
