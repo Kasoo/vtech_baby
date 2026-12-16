@@ -132,7 +132,8 @@ envelope (with the keys in "App-wide constants"), differing in the header and th
   under the VT or LF key, with an ASCII plaintext of records separated by `|`, each five comma-separated fields:
   device name, UID, a credential, a device identifier and a MAC. Version 3 is expected to mark an enhanced
   camera. None of this is confirmed; the integration recognises these versions and reports them, but does not
-  provision from them.
+  provision from them. The reference client's `--inspect` lists their records, and `--untested` prints a
+  record's UID and credential field as candidate credentials, for testing on the owner's camera.
 
 - **Other version bytes** have not been characterised. The envelope is likely the same; the header and
   payload shape are unknown until one is seen.

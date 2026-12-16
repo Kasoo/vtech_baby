@@ -120,11 +120,12 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
             configured = self._async_current_ids()
             self._cameras = [c for c in decoded.cameras if c.uid not in configured]
             self._skipped = decoded.skipped
-            if not self._cameras and self._skipped:
+            missing = [s for s in self._skipped if s.reason == "no_credentials"]
+            if not self._cameras and missing:
                 # The cameras with credentials are set up; the rest can't be added from this QR.
                 self._error_args = {"total": str(len(decoded.cameras) + len(self._skipped)),
-                                    "count": str(len(self._skipped))}
-                errors = {CONF_QR: "no_credentials"}
+                                    "count": str(len(missing))}
+                errors = {CONF_QR: "no_credentials", "base": "others_configured"}
                 await self._async_set_report(errors)
                 return await self._async_failed(errors, "user")
             if not self._cameras:
@@ -223,10 +224,12 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
                 await self._async_set_report(errors)
             found = decoded.cameras if decoded else []
             creds = next((c for c in found if c.uid == entry.unique_id), None)
-            if not errors and creds is None and decoded and decoded.skipped:
+            missing = [s for s in decoded.skipped if s.reason == "no_credentials"] if decoded else []
+            if not errors and creds is None and missing:
                 # The camera may be one the QR lists without credentials.
+                assert decoded is not None
                 self._error_args = {"total": str(len(found) + len(decoded.skipped)),
-                                    "count": str(len(decoded.skipped))}
+                                    "count": str(len(missing))}
                 errors = {CONF_QR: "no_credentials"}
                 await self._async_set_report(errors)
             elif not errors and creds is None:

@@ -22,6 +22,9 @@ The route (specified in `../docs/05-provisioning.md`):
 A version-1 QR (`[0x01][len:1][AES-CBC]`, CSV `idx,name,uid,token` per camera) provisions a plain
 camera: the token is its AV password and there is no authKey.
 
+Versions 2-4 have never been seen from a camera. `--inspect` decodes them by their expected layout and lists
+their cameras; `--untested` prints candidate credentials from one for testing, and nothing provisions from them.
+
 The pairing-QR keys and HKDF_MASTER_KEY below are **app-wide static** — the same for every camera of
 this family and non-rotating. The pairing-QR key is picked by (QR version, device type): version 3 has
 its own key/IV; every other version uses one of two keys (device type VT or LF) under a shared IV, and
@@ -435,22 +438,23 @@ def _trim(pt: bytes, declared: int) -> bytes:
     return pt[:declared] if 0 < declared <= len(pt) else pt
 
 
-def _walk_tlv(pt: bytes) -> list[tuple[int, int, bytes]] | None:
-    """The plaintext as `<camera index><type><len><value>` records, or None if it doesn't parse as such.
-    A type-0 record starts the zero padding, which must be all zero; a last record cut short is dropped."""
+def _walk_tlv(pt: bytes) -> tuple[list[tuple[int, int, bytes]], bool]:
+    """The plaintext's `<camera index><type><len><value>` records, up to the first that doesn't fit (an index
+    over 16, a type over 32, or a length past the end), and whether the walk was clean: no such record, and
+    only zero bytes after the last one. Type-0 records (the zero padding) are skipped."""
     records: list[tuple[int, int, bytes]] = []
-    i = 0
+    i = end = 0
+    clean = True
     while i + 3 <= len(pt):
         idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
-        if typ == 0:
-            return records if records and not any(pt[i:]) else None
-        if idx > 16 or typ > 32:
-            return None
-        if i + 3 + ln > len(pt):
-            return records or None
-        records.append((idx, typ, pt[i + 3:i + 3 + ln]))
+        if i + 3 + ln > len(pt) or (typ and (idx > 16 or typ > 32)):
+            clean = False
+            break
+        if typ:
+            records.append((idx, typ, pt[i + 3:i + 3 + ln]))
+            end = i + 3 + ln
         i += 3 + ln
-    return records if records and not any(pt[i:]) else None
+    return records, clean and not any(pt[end:])
 
 
 def _group_tlv(records: list[tuple[int, int, bytes]]) -> list[tuple[int, dict[int, bytes], set[int]]]:
@@ -464,19 +468,28 @@ def _group_tlv(records: list[tuple[int, int, bytes]]) -> list[tuple[int, dict[in
     return [(idx, f, r) for idx, (f, r) in groups.items()]
 
 
-def _v5_records(raw: bytes) -> tuple[list[tuple[int, int, bytes]], str] | None:
-    """A version-5 QR's TLV records and the key that gave them, or None if no key does."""
+def _has_credentials(records: list[tuple[int, int, bytes]]) -> bool:
+    return any(f.get(TLV_UID) and (f.get(TLV_AVPWD_PLAIN) or f.get(TLV_AVPWD))
+               for _idx, f, _rep in _group_tlv(records))
+
+
+def _v5_records(raw: bytes) -> tuple[list[tuple[int, int, bytes]], bool, str] | None:
+    """A version-5 QR's TLV records, whether they walked cleanly, and the key that gave them; None if no key
+    gives records that carry credentials or walk cleanly. A key whose records carry credentials wins over one
+    whose records only walk cleanly; on a tie, the first key."""
     if len(raw) < 3:
         return None
     ct, declared = raw[3:], int.from_bytes(raw[1:3], "big")
+    best = None
     for key, iv, label in qr_key_candidates(5):
         pt = _dec(ct, key, iv)
         if pt is None:
             return None
-        records = _walk_tlv(_trim(pt, declared))
-        if records:
-            return records, label
-    return None
+        records, clean = _walk_tlv(_trim(pt, declared))
+        score = (_has_credentials(records), clean)
+        if records and any(score) and (best is None or score > best[0]):
+            best = (score, records, clean, label)
+    return (best[1], best[2], best[3]) if best else None
 
 
 def _csv_records(raw: bytes) -> tuple[list[list[bytes]], str] | None:
@@ -502,7 +515,8 @@ def _csv_records(raw: bytes) -> tuple[list[list[bytes]], str] | None:
 def _shape(pt: bytes) -> str:
     """How a decrypted plaintext looks."""
     text = pt.rstrip(b"\x00")
-    if _walk_tlv(pt):
+    records, clean = _walk_tlv(pt)
+    if records and clean:
         return "TLV records"
     if text and all(0x20 <= b <= 0x7E for b in text):
         return f"ASCII, {text.count(b',') + 1} comma-separated fields" if b"," in text else "ASCII"
@@ -529,9 +543,10 @@ def _v5_lines(raw: bytes) -> list[str]:
             lines.append("key: none of VT, LF gives TLV records")
             lines.append(f"plaintext (VT key): {_shape(pt)}")
         return lines
-    records, key = found
+    records, clean, key = found
     lines.append(f"key: {key}")
-    lines.append("plaintext: TLV records")
+    lines.append("plaintext: TLV records" if clean else
+                 "plaintext: TLV records, then bytes that aren't (a record that doesn't fit, or padding that isn't zero)")
     groups = _group_tlv(records)
     lines.append(f"cameras in QR: {len(groups)}")
     known = {TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_MODEL}
@@ -628,9 +643,9 @@ def _unknown_lines(raw: bytes) -> list[str]:
             pt = _dec(ct, k, iv)
             if pt is None:
                 continue
-            records = _walk_tlv(pt)
+            records, clean = _walk_tlv(pt)
             text = pt.rstrip(b"\x00")
-            if records:
+            if records and clean:
                 values: dict[int, list[str]] = {}
                 for idx, typ, value in records:
                     values.setdefault(idx, []).append(f"{typ}={_mask(value)}")
@@ -679,7 +694,7 @@ def _v5_verdict(raw: bytes) -> tuple[str, str]:
     """Why a version-5 QR gave no usable camera: (verdict, detail)."""
     found = _v5_records(raw)
     if found:
-        records, label = found
+        records, _clean, label = found
         return ("v5-no-credentials",
                 f"decrypts with the {label} key and lists {len(_group_tlv(records))} camera(s), but none has both "
                 "a UID and an AV password, so the credentials are not in this QR")
@@ -730,6 +745,25 @@ def inspect_qr(qr: str) -> dict:
                           "version-1 camera can be in enhanced mode is unconfirmed.",
                 "cameras": [{"uid": c["uid"], "name": c["name"], "mode": "plain"} for c in cams],
                 "report": report}
+    if ver in (2, 3, 4):
+        try:
+            info = decode_untested_qr(qr)
+        except ValueError:
+            return {"version": ver, "provisionable": False, "verdict": f"v{ver}-malformed",
+                    "detail": f"a version-{ver} QR is a format we know of but have never seen from a camera, "
+                              "and no known key decrypts this one to the expected records",
+                    "cameras": [], "report": report}
+        mode = "enhanced" if ver == 3 else "plain"
+        usable = [r for r in info["records"] if _looks_like_uid(r["uid"]) and r["code"]]
+        return {"version": ver, "provisionable": False, "untested": bool(usable), "verdict": f"v{ver}-untested",
+                "detail": f"a version-{ver} QR: it decrypts with the {info['key']} key into "
+                          f"{len(info['records'])} record(s) of the expected five fields (device name, UID, "
+                          f"credential, device identifier, MAC), {len(usable)} with a UID-shaped field. This "
+                          "format has never been seen from a camera, so what the credential field holds is "
+                          f"unconfirmed. It is expected to be the camera's AV password, of "
+                          f"{'an enhanced' if ver == 3 else 'a plain'}-mode camera.",
+                "cameras": [{"uid": r["uid"], "name": r["name"], "mode": f"{mode} (expected)"} for r in usable],
+                "report": report}
     return {"version": ver, "provisionable": False, "verdict": "unknown-version",
             "detail": f"version byte 0x{ver:02x} is not a pairing-QR format this tool knows",
             "cameras": [], "report": report}
@@ -745,6 +779,14 @@ def format_inspection(info: dict) -> str:
         mode = f"  mode={c['mode']}" if c.get("mode") else ""
         lines.append(f"  camera: UID={c['uid']}  name={c['name']}{mode}")
     lines.append("provisionable offline from this QR: " + ("yes" if info["provisionable"] else "no"))
+    if info.get("untested"):
+        lines += ["", "To test a camera listed above on your own camera (this logs in only and changes nothing):",
+                  "  1. Print its candidate credentials (they are secret: don't paste them anywhere):",
+                  "       python3 vtech_provision.py --qr '<the QR text>' --untested --uid <UID> --env",
+                  "  2. Log in with them, from a computer on the camera's network:",
+                  "       VTECH_PWD=<the VTECH_PWD value> vtech-link probe <UID>",
+                  "     (`pip install vtech-link`; or vtech_probe.py, which needs the vendor's SDK.)",
+                  "  3. Please report what probe says, with the QR report below (COMPATIBILITY.md, Step 4)."]
     if not info["provisionable"]:
         lines += ["", "QR report (values masked: letters as A/a, digits as 9, binary as its length; "
                       "safe to paste into an issue):"] + [f"  {line}" for line in info["report"]]
@@ -817,6 +859,36 @@ class Credentials:
 def _creds(uid: str, pwd: str, plain: bool, name: str) -> Credentials:
     return Credentials(uid=uid, account=AV_ACCOUNT, av_password=pwd,
                        authkey="" if plain else derive_authkey(pwd), plain=plain, name=name)
+
+
+def decode_untested_qr(qr: str) -> dict:
+    """Decode a version 2-4 pairing QR by its expected layout (never seen from a camera; see
+    ../docs/05-provisioning.md, "Other QR formats"). Returns {version, key, records:[{name, uid, code, guid,
+    mac}]}, the fields as text. Raises ValueError if it isn't one, or no known key gives that layout."""
+    raw = base64.b64decode("".join(qr.split()) + "===")
+    if not raw or raw[0] not in (2, 3, 4):
+        raise ValueError(f"unexpected QR version byte {raw[:1]!r} (expected 0x02, 0x03 or 0x04)")
+    found = _csv_records(raw)
+    if found is None:
+        raise ValueError(f"no known key decrypts this version-{raw[0]} QR to records of five comma-separated fields")
+    records, key = found
+    names = ("name", "uid", "code", "guid", "mac")
+    return {"version": raw[0], "key": key,
+            "records": [dict(zip(names, (f.decode("latin1") for f in r))) for r in records]}
+
+
+def _looks_like_uid(value: str) -> bool:
+    return len(value) == 20 and value.isalnum() and value.isascii()
+
+
+def untested_creds_from_qr(qr: str) -> list[Credentials]:
+    """Candidate credentials from a version 2-4 QR, for testing on the owner's camera: each record's UID and
+    its credential field as the AV password. Version 3 is expected to mark an enhanced camera (authKey
+    derived), versions 2 and 4 a plain one. Unconfirmed: these formats have never been seen from a camera."""
+    info = decode_untested_qr(qr)
+    plain = info["version"] != 3
+    return [_creds(r["uid"], r["code"], plain, r["name"]) for r in info["records"]
+            if _looks_like_uid(r["uid"]) and r["code"]]
 
 
 def provision_all_from_qr(qr: str) -> list[Credentials]:
@@ -942,6 +1014,9 @@ if __name__ == "__main__":
                     help="classify the QR and describe its structure with every value masked, instead of provisioning")
     ap.add_argument("--selftest", action="store_true", help="run built-in known-vector self-test")
     ap.add_argument("--env", action="store_true", help="print as VTECH_* exports")
+    ap.add_argument("--untested", action="store_true",
+                    help="with --qr/--image: take candidate credentials from a version 2-4 QR, a format never "
+                         "seen from a camera (unconfirmed: for testing on your own camera only)")
     a = ap.parse_args()
 
     if a.selftest:
@@ -959,7 +1034,17 @@ if __name__ == "__main__":
         print(derive_softap_psk(a.softap_psk))
         sys.exit(0)
     if a.qr or a.image:
-        creds = provision_all_from_qr(a.qr or read_qr_image(a.image))
+        text = a.qr or read_qr_image(a.image)
+        if a.untested:
+            try:
+                creds = untested_creds_from_qr(text)
+            except ValueError as err:
+                ap.error(str(err))
+            if not creds:
+                ap.error("the QR has no record with a UID-shaped field and a credential")
+            print("# candidate credentials from a version 2-4 QR: unconfirmed, for testing on your own camera")
+        else:
+            creds = provision_all_from_qr(text)
         if a.uid:
             creds = [c for c in creds if c.uid == a.uid]
             if not creds:

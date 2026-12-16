@@ -58,12 +58,23 @@ The known formats:
 | **`0x01`** | `v1-plain` | The QR carries each camera's UID and an 8-character token, which is the AV password of a **plain**-mode camera. It is provisioned offline with **no authKey**. (Observed on the RM5764HD / RM7766.) |
 | **`0x05`** | `v5-no-credentials` | The QR decrypts and lists its cameras, but no camera has both a UID and an AV password, so the credentials are not in the QR and it can't be provisioned offline. [`CREDENTIALS.md`](CREDENTIALS.md) describes other ways to get them. |
 | **`0x05`** | `v5-malformed` | A version-5 header, but no known key decrypts the body. |
+| **`0x02`**, **`0x03`**, **`0x04`** | `v2-untested`, `v3-untested`, `v4-untested` | Formats we know exist but have never seen from a camera. The QR decrypts into records of the layout we expect (device name, UID, a credential, a device identifier, a MAC), and the tool lists each camera's UID. What the credential field holds is unconfirmed: it is expected to be the AV password, of an enhanced camera in a version-3 QR and of a plain one in versions 2 and 4. The tool prints how to test it on your own camera; please report the result either way. |
+| **`0x02`**, **`0x03`**, **`0x04`** | `v2-malformed`, `v3-malformed`, `v4-malformed` | One of those versions, but no known key decrypts it to the expected records. |
 | anything else | `unknown-version` | Not a format this tool knows. |
 
 Adding the camera in Home Assistant reads the QR the same way. If the QR lists some cameras without a UID and
-password, it offers the others and names the ones it can't add. Versions `0x02`, `0x03` and `0x04` are formats
-we know exist but have never seen from a camera: Home Assistant recognises them and asks for a report, and this
-tool calls them `unknown-version`. Please report any of these (Step 4).
+password, it offers the others and names the ones it can't add. A version 2-4 QR is recognised but never used
+to add a camera, until one has been seen from a real camera: Home Assistant asks for a report instead.
+
+**Testing a version 2-4 QR's credentials** (it logs in only and changes nothing on the camera):
+
+```
+python3 vtech_provision.py --qr "<the QR text>" --untested --uid <UID> --env   # secret: don't paste
+VTECH_PWD=<the VTECH_PWD value> vtech-link probe <UID>                       # pip install vtech-link
+```
+
+Report what `probe` says (enhanced or plain, password accepted or refused), with the QR report, in Step 4.
+If the password is accepted, the camera can be added with "Type the camera's UID and password".
 
 If you get **`v5-ok`** or **`v1-plain`**, go to Step 2. For any other verdict, `--inspect` also prints a
 **QR report**: what it could make of the QR, with every value masked (each letter shown as `A` or `a`, each

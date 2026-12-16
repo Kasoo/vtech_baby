@@ -39,6 +39,11 @@ Read the version byte / verdict:
   it can't be provisioned offline. Capture the QR report `--inspect` prints under the verdict for Step 4.
 - **`v5-malformed`** — no known key decrypts the body. Don't guess or brute-force keys; capture the QR
   report for Step 4.
+- **`v2-untested` / `v3-untested` / `v4-untested`** — a format known to exist but never seen from a
+  camera; it decrypts to the expected records and `--inspect` lists the UIDs. Have the user test the
+  candidate credentials on their own camera as `--inspect` prints (`--untested --env`, then
+  `vtech-link probe`; logs in only), keep the values private, and capture the QR report and the probe
+  verdict for Step 4. `v2/v3/v4-malformed`: no known key decrypts it; capture the QR report.
 - **`unknown-version`** — an uncharacterised format. Capture the QR report for Step 4; do not guess at
   its structure beyond what it shows. Format facts live in
   `docs/vtech-lan-kit/docs/05-provisioning.md` ("Other QR formats"); add a new version there only once

@@ -125,37 +125,47 @@ def _trim(pt: bytes, declared: int) -> bytes:
     return pt[:declared] if 0 < declared <= len(pt) else pt
 
 
-def walk_tlv(pt: bytes) -> list[tuple[int, int, bytes]] | None:
-    """The plaintext as `<camera index><type><len><value>` records, or None if it doesn't parse as such.
-    A type-0 record starts the zero padding, which must be all zero; a last record cut short is dropped."""
+def walk_tlv(pt: bytes) -> tuple[list[tuple[int, int, bytes]], bool]:
+    """The plaintext's `<camera index><type><len><value>` records, up to the first that doesn't fit (an index
+    over 16, a type over 32, or a length past the end), and whether the walk was clean: no such record, and
+    only zero bytes after the last one. Type-0 records (the zero padding) are skipped."""
     records: list[tuple[int, int, bytes]] = []
-    i = 0
+    i = end = 0
+    clean = True
     while i + 3 <= len(pt):
         idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
-        if typ == 0:
-            return records if records and not any(pt[i:]) else None
-        if idx > 16 or typ > 32:
-            return None
-        if i + 3 + ln > len(pt):
-            return records or None
-        records.append((idx, typ, pt[i + 3:i + 3 + ln]))
+        if i + 3 + ln > len(pt) or (typ and (idx > 16 or typ > 32)):
+            clean = False
+            break
+        if typ:
+            records.append((idx, typ, pt[i + 3:i + 3 + ln]))
+            end = i + 3 + ln
         i += 3 + ln
-    return records if records and not any(pt[i:]) else None
+    return records, clean and not any(pt[end:])
 
 
-def v5_records(raw: bytes) -> tuple[list[tuple[int, int, bytes]], str] | None:
-    """A version-5 QR's TLV records and the key that gave them, or None if no key does."""
+def _has_credentials(records: list[tuple[int, int, bytes]]) -> bool:
+    return any(f.get(TLV_UID) and (f.get(TLV_PWD_PLAIN) or f.get(TLV_PWD_ENHANCED))
+               for _idx, f, _rep in group_tlv(records))
+
+
+def v5_records(raw: bytes) -> tuple[list[tuple[int, int, bytes]], bool, str] | None:
+    """A version-5 QR's TLV records, whether they walked cleanly, and the key that gave them; None if no key
+    gives records that carry credentials or walk cleanly. A key whose records carry credentials wins over one
+    whose records only walk cleanly; on a tie, the first key."""
     if len(raw) < 3:
         return None
     ct, declared = body(raw, 3)
+    best: tuple[tuple[bool, bool], list[tuple[int, int, bytes]], bool, str] | None = None
     for key, iv, label in key_candidates(QR_VERSION):
         try:
-            records = walk_tlv(_trim(decrypt(ct, key, iv), declared))
+            records, clean = walk_tlv(_trim(decrypt(ct, key, iv), declared))
         except InvalidQr:
             return None
-        if records:
-            return records, label
-    return None
+        score = (_has_credentials(records), clean)
+        if records and any(score) and (best is None or score > best[0]):
+            best = (score, records, clean, label)
+    return (best[1], best[2], best[3]) if best else None
 
 
 def group_tlv(records: list[tuple[int, int, bytes]]) -> list[tuple[int, dict[int, bytes], set[int]]]:
@@ -179,7 +189,7 @@ def _v5(raw: bytes) -> Decoded:
     found = v5_records(raw)
     if found is None:
         raise InvalidQr("version-5 QR, but no known key decrypts it to TLV records")
-    records, key = found
+    records, _clean, key = found
     cameras, skipped = [], []
     for pos, (_idx, f, repeated) in enumerate(group_tlv(records), 1):
         if repeated:

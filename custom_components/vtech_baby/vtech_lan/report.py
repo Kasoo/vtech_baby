@@ -61,7 +61,8 @@ def _decrypt(ct: bytes, key: bytes = provision.QR_AES_KEY, iv: bytes = provision
 def _shape(pt: bytes) -> str:
     """How a decrypted plaintext looks."""
     text = pt.rstrip(b"\x00")
-    if provision.walk_tlv(pt):
+    records, clean = provision.walk_tlv(pt)
+    if records and clean:
         return "TLV records"
     if text and all(0x20 <= b <= 0x7E for b in text):
         return f"ASCII, {text.count(b',') + 1} comma-separated fields" if b"," in text else "ASCII"
@@ -88,9 +89,10 @@ def _v5_lines(raw: bytes) -> list[str]:
             lines.append("key: none of VT, LF gives TLV records")
             lines.append(f"plaintext (VT key): {_shape(pt)}")
         return lines
-    records, key = found
+    records, clean, key = found
     lines.append(f"key: {key}")
-    lines.append("plaintext: TLV records")
+    lines.append("plaintext: TLV records" if clean else
+                 "plaintext: TLV records, then bytes that aren't (a record that doesn't fit, or padding that isn't zero)")
     groups = provision.group_tlv(records)
     lines.append(f"cameras in QR: {len(groups)}")
     known = {provision.TLV_NAME, provision.TLV_UID, provision.TLV_PWD_PLAIN, provision.TLV_PWD_ENHANCED,
@@ -192,9 +194,9 @@ def _unknown_lines(raw: bytes) -> list[str]:
             pt = _decrypt(ct, k, iv)
             if pt is None:
                 continue
-            records = provision.walk_tlv(pt)
+            records, clean = provision.walk_tlv(pt)
             text = pt.rstrip(b"\x00")
-            if records:
+            if records and clean:
                 values: dict[int, list[str]] = {}
                 for idx, typ, value in records:
                     values.setdefault(idx, []).append(f"{typ}={_mask(value)}")

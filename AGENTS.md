@@ -58,9 +58,11 @@ Supporting tools in `docs/vtech-lan-kit/client/`:
 Keep all of this in pure protocol + own-camera terms: never add guidance that reasons from, or asks a
 user to inspect, the VTech app. This binds the compatibility guide, the integration and the agents that
 work on them; protocol research for the kit may use any source (see "Facts, not derivations"). (The
-cloud helper, `CREDENTIALS.md`, is the one place that involves the user's VTech account, by their
-choice; keep it out of the compatibility guide and the integration.) Add a new QR version to the kit
-spec only once it is actually characterised from a real example.
+cloud helpers and `CREDENTIALS.md` are the one place that involves the user's VTech account, by their
+choice. The integration and the compatibility guide may point at `CREDENTIALS.md`, naming the apps an
+account belongs to, when a QR carries no credentials; they never use the account themselves.) Add a new
+QR version to the kit spec only once it is actually characterised from a real example; until then the
+integration and `--inspect` may recognise and report it, never provision from it.
 
 ## Rules
 

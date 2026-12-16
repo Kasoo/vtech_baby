@@ -46,7 +46,7 @@ and the known issues.
 - **A QR is read as far as it goes, and says what it couldn't use** (2026-12). Both device-type keys (VT, LF)
   are tried, and the version-3 key for a version-3 QR. A camera the QR lists without a UID and password is
   named in the picker (or the error, if none has them), with a pointer to the cloud helpers; a type repeated
-  under one camera index is not merged. Versions 2-4, known only from the app's decoder, are recognised and
+  under one camera index is not merged. Versions 2-4, never seen from a camera, are recognised and
   reported but not provisioned until one is seen from a camera. Type 8 is the model name, not a reason to
   skip a camera.
 - **Credentials from a QR or typed** (2026-11). Setup, reauth and reconfigure each offer the pairing QR

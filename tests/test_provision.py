@@ -238,3 +238,32 @@ def test_v5_record_cut_short_is_dropped():
     qr = base64.b64encode(bytes(raw[:3]) + enc.update(pt) + enc.finalize()).decode()
     c = provision.provision(qr)
     assert (c.uid, c.mac) == ("TESTUID0000000000001", "")
+
+
+@pytest.mark.parametrize("extra", [
+    [(0, [(40, b"x")])],                      # a type over 32
+    [(17, [(2, b"x")])],                      # an index over 16
+])
+def test_v5_records_past_a_bad_one_are_kept(extra):
+    c, = provision.cameras(make_qr_cameras([(0, FIELDS), *extra]))
+    assert c.uid == "TESTUID0000000000001"
+
+
+def test_v5_type_zero_record_is_skipped():
+    pt = b"\x00\x00\x02ab" + b"".join(bytes([0, t, len(v)]) + v for t, v in FIELDS)
+    c, = provision.cameras(encrypt_qr(bytes([5]) + struct.pack(">H", len(pt)), pt,
+                                      provision.QR_AES_KEY, provision.QR_AES_IV))
+    assert c.uid == "TESTUID0000000000001"
+
+
+def test_v5_nonzero_padding_is_kept_when_records_carry_credentials():
+    pt = b"".join(bytes([0, t, len(v)]) + v for t, v in FIELDS) + b"\x01"
+    c, = provision.cameras(encrypt_qr(b"\x05\x00\x40", pt, provision.QR_AES_KEY, provision.QR_AES_IV))
+    assert c.uid == "TESTUID0000000000001"
+
+
+def test_declared_length_shorter_than_the_padding():
+    pt = b"".join(bytes([0, t, len(v)]) + v for t, v in FIELDS) + b"\x01\x02\x03"
+    c, = provision.cameras(encrypt_qr(bytes([5]) + struct.pack(">H", len(pt) - 3), pt,
+                                      provision.QR_AES_KEY, provision.QR_AES_IV))
+    assert c.uid == "TESTUID0000000000001"

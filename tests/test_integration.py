@@ -330,7 +330,7 @@ async def test_qr_with_a_camera_without_credentials_offers_the_rest(hass: HomeAs
     await hass.async_block_till_done()
     # The same QR again: the camera with credentials is set up, the other can't be added.
     r2 = await add(hass, qr)
-    failed(r2, "user", "carries no UID and password for 1 of them")
+    failed(r2, "user", "carries no UID and password for 1 of them", "already set up")
     await unload(hass, r["result"])
 
 
