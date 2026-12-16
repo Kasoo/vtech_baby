@@ -185,11 +185,13 @@ fn command(a: &Args, env: &dyn Env, prompt: Prompt<'_>) -> Result<i32, String> {
             }
             let state = probe::classify(&cam, pw.as_deref());
             env.say(&format!("The camera is {state}."));
-            Ok(if matches!(state, State::Unreachable | State::Other(_)) {
-                1
-            } else {
-                0
-            })
+            Ok(
+                if matches!(state, State::Unreachable | State::Closing | State::Other(_)) {
+                    1
+                } else {
+                    0
+                },
+            )
         }
         "recover" => {
             let cam = camera(a)?;

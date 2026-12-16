@@ -74,9 +74,12 @@ pub fn run(cam: &dyn Camera, env: &dyn Env, opts: &Options) -> Outcome {
             }
         }
     }
-    env.say("The camera is on the factory default password now. Switch the parent handset on, near the");
+    env.say("The camera is on the factory default password now. Power-cycle the parent handset, near the");
+    env.say("camera: switch it off and on again. A handset that has hung only switches off when its power");
+    env.say("button is held for about 30 s. A running handset may not try the factory default; one that");
+    env.say("has just started does, and takes over within about a minute.");
     env.say(&format!(
-        "camera. Waiting up to {} for it to take over; the password is put back if it doesn't.",
+        "Waiting up to {} for it to take over; the password is put back if it doesn't.",
         secs(opts.wait)
     ));
     if env.can_cancel() {
@@ -86,13 +89,21 @@ pub fn run(cam: &dyn Camera, env: &dyn Env, opts: &Options) -> Outcome {
         env.say("`bridge --restore`).");
     }
     let deadline = env.elapsed() + opts.wait;
-    let mut unreachable = false;
+    let mut last: Option<Refusal> = None;
     loop {
         if !env.sleep(opts.poll) || env.elapsed() >= deadline {
             break;
         }
         match cam.open(mode, FACTORY_PASSWORD).map_err(|e| refusal(&e)) {
-            Ok(_) => unreachable = false,
+            Ok(_) => {
+                if last.is_some() {
+                    env.say(&format!(
+                        "[{:6.1} s] Waiting for the handset.",
+                        env.elapsed().as_secs_f64()
+                    ));
+                }
+                last = None;
+            }
             Err(r) if taken_over(mode, &r) => {
                 env.say(&format!(
                     "[{:6.1} s] The handset has taken over: the camera has a password from the handset.",
@@ -101,16 +112,18 @@ pub fn run(cam: &dyn Camera, env: &dyn Env, opts: &Options) -> Outcome {
                 say_after_takeover(env);
                 return Outcome::TakenOver;
             }
-            Err(Refusal::Unreachable) => {
-                if !unreachable {
-                    env.say(&format!(
-                        "[{:6.1} s] The camera stopped answering. A handset that took over may have moved it to another Wi-Fi network.",
-                        env.elapsed().as_secs_f64()
-                    ));
+            Err(r) => {
+                if last.as_ref() != Some(&r) {
+                    let what = match &r {
+                        Refusal::Unreachable => "The camera stopped answering. A handset that took over may have moved it to another Wi-Fi network.".to_string(),
+                        Refusal::Silent => "Waiting for the handset.".to_string(),
+                        Refusal::Closed => "The camera closed the connection (restarting?).".to_string(),
+                        r => format!("camera: {r:?}"),
+                    };
+                    env.say(&format!("[{:6.1} s] {what}", env.elapsed().as_secs_f64()));
                 }
-                unreachable = true;
+                last = Some(r);
             }
-            Err(r) => env.say(&format!("[{:6.1} s] camera: {r:?}", env.elapsed().as_secs_f64())),
         }
     }
     restore(cam, env, mode, &opts.password)
@@ -159,9 +172,13 @@ fn taken_over(mode: Mode, r: &Refusal) -> bool {
 }
 
 fn say_after_takeover(env: &dyn Env) {
-    env.say("Next: on the handset, Menu, Connect mobile phone, and give Home Assistant that QR code");
-    env.say("(the integration asks for new credentials). If the camera left your Wi-Fi, use Configure");
-    env.say("Wi-Fi on the handset.");
+    env.say("The camera now has the handset's password: Home Assistant asks for new credentials. The");
+    env.say("handset sends the password it holds, often one the camera had before it stopped connecting:");
+    env.say("if you know that one, try it first (`vtech-link probe` with it, or type it in Home");
+    env.say("Assistant's Reconfigure). Otherwise, on the handset: Menu, Connect mobile phone, and give");
+    env.say(
+        "Home Assistant that QR code. If the camera left your Wi-Fi, use Configure Wi-Fi on the handset.",
+    );
 }
 
 fn not_started(env: &dyn Env, why: String) -> Outcome {

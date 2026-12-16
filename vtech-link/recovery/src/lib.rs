@@ -19,7 +19,7 @@ pub mod search;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use vtech_link_core::error::{AvAuthStage, IotcReject};
+use vtech_link_core::error::{AvAuthStage, CloseReason, IotcReject};
 use vtech_link_core::{Link, LinkConfig, LinkError};
 
 pub use constants::FACTORY_PASSWORD;
@@ -131,6 +131,8 @@ pub(crate) enum Refusal {
     /// No answer to the DTLS login. A wrong password over DTLS looks like this, but so does packet loss, so
     /// it decides nothing.
     Silent,
+    /// The camera ended the session: it is leaving pairing mode or restarting.
+    Closed,
     Other(String),
 }
 
@@ -141,6 +143,7 @@ pub(crate) fn refusal(e: &LinkError) -> Refusal {
         LinkError::IotcRejected(IotcReject::NoKeyAuth) => Refusal::NoKeyAuth,
         LinkError::AvAuthFailed(AvAuthStage::LoginRejected(_)) => Refusal::WrongPassword,
         LinkError::AvAuthFailed(AvAuthStage::Dtls(_)) => Refusal::Silent,
+        LinkError::Closed(CloseReason::RemoteClose) => Refusal::Closed,
         LinkError::IotcRejected(IotcReject::MaxSessions) => {
             Refusal::Other("the camera has no free session".into())
         }

@@ -19,6 +19,8 @@ pub enum State {
     /// Accepts a keyless login with the factory default password: pairing mode, or a camera whose
     /// password is still the factory default.
     PairingMode,
+    /// The camera ended the session: it is leaving pairing mode or restarting.
+    Closing,
     /// An answer that fits none of these.
     Other(String),
 }
@@ -35,7 +37,8 @@ impl fmt::Display for State {
             Self::EnhancedOnDefault => write!(f, "enhanced, on the factory default password"),
             Self::Enhanced(ok) => write!(f, "enhanced{}", password(ok)),
             Self::Plain(ok) => write!(f, "plain{}", password(ok)),
-            Self::PairingMode => write!(f, "pairing mode (or still on the factory default password)"),
+            Self::PairingMode => write!(f, "in pairing mode (or still on the factory default password)"),
+            Self::Closing => write!(f, "closing the connection (leaving pairing mode, or restarting)"),
             Self::Other(what) => write!(f, "unexpected answer: {what}"),
         }
     }
@@ -83,6 +86,7 @@ fn from_refusal(r: Refusal) -> State {
         Refusal::NoKeyAuth => State::Other("no key authentication on a keyless connect".into()),
         Refusal::WrongPassword => State::Other("login refused".into()),
         Refusal::Silent => State::Other("no answer to the login".into()),
+        Refusal::Closed => State::Closing,
         Refusal::Other(what) => State::Other(what),
     }
 }
@@ -173,7 +177,7 @@ mod tests {
             [
                 "enhanced, password accepted",
                 "unreachable",
-                "pairing mode (or still on the factory default password)",
+                "in pairing mode (or still on the factory default password)",
                 "enhanced, password accepted"
             ]
         );

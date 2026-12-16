@@ -125,6 +125,7 @@ pub fn run(cam: &dyn Camera, env: &dyn Env, opts: &Options) -> Outcome {
                         Refusal::NoKeyAuth | Refusal::Silent => {
                             "answering, not in pairing mode yet".to_string()
                         }
+                        Refusal::Closed => "closed the connection (restarting?)".to_string(),
                         Refusal::Other(what) => what.clone(),
                     };
                     env.say(&format!("[{:6.1} s] camera: {what}", env.elapsed().as_secs_f64()));
