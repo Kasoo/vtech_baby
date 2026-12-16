@@ -72,7 +72,8 @@ Wi-Fi: in pairing mode the camera is rarely reachable on your home network.
 
 **If the camera refuses the password** (the tool says so and changes nothing), it has some other password.
 Run `recover` with `--new-password` and choose one. Then give Home Assistant the new password (the
-integration's **Reconfigure**, **Type the camera's AV password**). A handset doesn't have this password, so it stops connecting:
+integration's **Reconfigure**, **Type the camera's AV password**). VTech's app doesn't have it either: once the
+handset is reconnected, add the camera to the app again from the handset's QR code. A handset doesn't have this password, so it stops connecting:
 [reconnect it](#reconnect-the-handset) afterwards.
 
 If pairing mode ends before the tool sees it, nothing changes: run it again and make the gesture again.
@@ -83,6 +84,10 @@ This works for a handset that no longer has the camera's password, while Home As
 The tool sets the camera's password to the factory default for a few minutes. Every handset tries that
 password last, so the handset connects with it and gives the camera its own password. This runs on your home
 network, from any computer on it, Home Assistant's included.
+
+**Expect to re-pair afterwards.** The camera ends up with the handset's password, which is usually not the one
+Home Assistant has. Home Assistant then needs that password, or the handset's QR code, through **Reconfigure**.
+If you also use VTech's app, add the camera to it again from the handset's QR code.
 
 1. Put the handset near the camera.
 2. Run:
