@@ -21,8 +21,9 @@ documented flow end-to-end:
 > and ready to re-pair. The probe is always safe to run.
 
 GATES for --apply (per 09 §7/§8). The probe reports each; --apply refuses unless they are attested:
-  * CAMERA supports enhanced: its DEVINFO firmware is 4.2.5.9 or newer (4.2.5.9 confirmed), OR the
-    owner attests it ran enhanced before (--owner-confirms-prior-enhanced).
+  * CAMERA supports enhanced: its DEVINFO byte @52 bit 0 is set (../docs/70-device-info.md). Only when the
+    reply is too short to carry @52, the owner may attest it ran enhanced before
+    (--owner-confirms-prior-enhanced). A clear bit always refuses.
   * PARENT handset: exactly one of --no-parent-handset / --handset-supported / --accept-parent-lockout.
     (--handset-supported = the handset's Menu > Help > Product Info & Support shows Parent Unit
     Version 4.2.1.2 or newer, and the handset is still paired. The handset version cannot be read over the
@@ -51,17 +52,15 @@ import time
 import vtech_camera_client as vc
 import vtech_provision as vp
 
-# Oldest builds known to support enhanced (09 §7); newer builds are assumed to keep it.
-MIN_CAMERA_FW = "4.2.5.9"
+# Oldest parent handset build known to keep working through the switch (09 §7).
 MIN_PARENT_FW = "4.2.1.2"
 
 
-def fw_at_least(fw, minimum):
-    """Compare dotted versions digit by digit; an unparsable or missing version fails."""
-    try:
-        return tuple(int(x) for x in fw.split(".")) >= tuple(int(x) for x in minimum.split("."))
-    except (AttributeError, ValueError):
-        return False
+def enhanced_flag(devinfo):
+    """DEVINFO @52 bit 0 (70-device-info.md): True/False, or None when the reply is too short to carry it.
+    `tail` is the reply from @36 on, as hex."""
+    tail = bytes.fromhex((devinfo or {}).get("tail") or "")
+    return bool(tail[16] & 0x01) if len(tail) > 16 else None
 
 # IOTC return codes interpreted by the verify ladder (`../docs/09-enhanced-activation.md` §4).
 RC_WRONG_AUTHKEY = -68   # IOTC_ER_DEVICE_REJECT_BY_WRONG_AUTH_KEY   -> locked out
@@ -282,9 +281,9 @@ RECOVERY IF A CLIENT IS LOCKED OUT (verdict LOCKED-OUT, or a physical parent sto
 
 
 def camera_supported(facts, a):
-    """09 §7 camera gate: firmware 4.2.5.9 or newer (read over the wire) OR owner-attested prior enhanced."""
-    fw = (facts.get("devinfo") or {}).get("fw")
-    return fw_at_least(fw, MIN_CAMERA_FW) or a.owner_confirms_prior_enhanced
+    """09 §7 camera gate: DEVINFO @52 bit 0 set; owner attestation only when DEVINFO can't say."""
+    flag = enhanced_flag(facts.get("devinfo"))
+    return flag if flag is not None else bool(a.owner_confirms_prior_enhanced)
 
 
 def parent_attestation(a):
@@ -312,14 +311,15 @@ def report_probe(facts, a):
     di = facts.get("devinfo") or {}
     fw = di.get("fw")
     print(f"  camera is PLAIN and AV login with K succeeded (model={di.get('model')}, fw={fw}).")
-    if fw_at_least(fw, MIN_CAMERA_FW):
-        print(f"  firmware {fw} is {MIN_CAMERA_FW} or newer, so it supports enhanced.")
-    elif fw is None:
-        print("  DEVINFO returned no firmware version — camera support is UNVERIFIED.")
+    flag = enhanced_flag(di)
+    if flag:
+        print(f"  DEVINFO @52 bit 0 is set: firmware {fw} supports enhanced.")
+    elif flag is False:
+        print(f"  DEVINFO @52 bit 0 is clear: firmware {fw} has no enhanced mode. --apply will refuse.")
     else:
-        print(f"  firmware {fw} is older than {MIN_CAMERA_FW}; support is "
-              "UNVERIFIED. Proceed only if the owner confirms the camera was enhanced before (e.g. its "
-              "pairing QR carried a type-5 credential) — pass --owner-confirms-prior-enhanced.")
+        print("  DEVINFO is too short to carry @52 — camera support is UNVERIFIED. Proceed only if the owner "
+              "confirms the camera was enhanced before (e.g. its pairing QR carried a type-5 credential) — "
+              "pass --owner-confirms-prior-enhanced.")
     print("\n  --apply WOULD: send 0x7ef, await 0x7f0 (5 s), then reconnect with the derived authKey "
           "and verify (09 §4). It refuses unless the camera gate above and a parent attestation are given.")
     print("\n  PARENT-UNIT WARNING: if a physical parent handset is in use, enabling enhanced can lock "
@@ -391,7 +391,7 @@ def main():
     ap.add_argument("--apply", action="store_true", help="activate enhanced (default: read-only probe)")
     # camera-support gate (09 §7)
     ap.add_argument("--owner-confirms-prior-enhanced", action="store_true",
-                    help="owner attests the camera ran enhanced before (use when fw is older than 4.2.5.9)")
+                    help="owner attests the camera ran enhanced before (only counts when DEVINFO can't say)")
     # parent-handset gate (09 §8) — exactly one required for --apply
     ap.add_argument("--no-parent-handset", action="store_true",
                     help="owner attests no physical parent handset is in use")
@@ -432,8 +432,8 @@ def main():
         return rc
     if not camera_supported(facts, a):
         fw = (facts.get("devinfo") or {}).get("fw")
-        print(f"\nGATE: camera support not established (fw={fw}, need {MIN_CAMERA_FW} or newer, "
-              "or --owner-confirms-prior-enhanced). Refusing to activate.")
+        print(f"\nGATE: camera support not established (fw={fw}, DEVINFO @52 bit 0 = "
+              f"{enhanced_flag(facts.get('devinfo'))}). Refusing to activate.")
         return 1
     if parent_attestation(a) is None:
         print("\nGATE: give exactly one parent attestation — --no-parent-handset, --handset-supported, "

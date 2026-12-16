@@ -14,7 +14,7 @@ issuing the VTech (`0x7xx`/`0x74x`/`0x75x`/`0x73x`) GETs or starting the live vi
 | `0x2ff` | `IOTYPE_USER_IPCAM_STOP` | 8B, channel | — | Stop live video. |
 | `0x300` | `IOTYPE_USER_IPCAM_AUDIOSTART` | 8B, channel | — | Camera begins sending audio frames. |
 | `0x301` | `IOTYPE_USER_IPCAM_AUDIOSTOP` | 8B, channel | — | Stop audio. |
-| `0x320` | `IOTYPE_USER_IPCAM_SETSTREAMCTRL_REQ` | 8B: `word0`=channel, byte`@4`=quality | `0x321` | **Resolution selector.** quality `2` → 1920×1080, `1` → 1280×720. Persists camera-side across sessions. |
+| `0x320` | `IOTYPE_USER_IPCAM_SETSTREAMCTRL_REQ` | 8B: `word0`=channel, byte`@4`=quality | `0x321`: `int32`, `0` ok, `-1` refused | **Resolution selector.** Quality values in `40-media-streaming.md` ("Resolution"). Persists camera-side across sessions. |
 | `0x322` | `IOTYPE_USER_IPCAM_GETSTREAMCTRL_REQ` | 8B, channel | `0x323` | Reply: `word0`=channel, byte`@4`=current quality. |
 | `0x324` | `IOTYPE_USER_IPCAM_SETMOTIONDETECT_REQ` | (standard TUTK) | `0x325` | Standard TUTK motion-detect set. |
 | `0x326` | `IOTYPE_USER_IPCAM_GETMOTIONDETECT_REQ` | 8B, channel | `0x327` | Reply: `word0`=channel, `word1`=sensitivity. |
@@ -33,6 +33,11 @@ issuing the VTech (`0x7xx`/`0x74x`/`0x75x`/`0x73x`) GETs or starting the live vi
 ## Controls
 
 ### Night-light (illumination LED)
+
+A camera has one of two night-lights: the preset light below, or a colour light (`DEVINFO` `@51` bit 1,
+`70-device-info.md`) driven by the `0x7d4` family in `35-other-model-opcodes.md`. A camera with the preset
+light answers `0x7a0`; one without ignores it. Some cameras (the RM5764) have neither. The night-light
+is separate from the status LED (`0x711`) and from night vision (`0x715`).
 
 | Opcode | Direction | Payload | Semantics |
 |---|---|---|---|
@@ -65,28 +70,38 @@ anyone in the room can see when the camera is being watched.
 
 ### Pan / tilt
 
+Cameras whose `DEVINFO` reports pan and tilt (`70-device-info.md`, `@51` bit 3), or, on firmware whose
+`DEVINFO` doesn't say, by model (the table in `70-device-info.md`). The RM5754HD, which has no motor,
+ignores `0x1001` silently: no reply, no error, no effect on the session.
+
 | Opcode | Direction | Payload | Semantics |
 |---|---|---|---|
-| `0x1001` | SET | 8B: byte`@0` = control, byte`@1` = speed, rest `0` | `IOTYPE_USER_IPCAM_PTZ_COMMAND` (standard TUTK). Control: **0 = stop, 1 = up, 2 = down, 3 = left, 6 = right.** A direction starts the motor and it keeps running until a stop arrives, so every movement is a direction followed by a stop. No reply and no push, for a direction or for a stop. |
+| `0x1001` | SET | 8B: byte`@0` = control, rest ignored (`@1` is a speed byte the camera doesn't read) | `IOTYPE_USER_IPCAM_PTZ_COMMAND` (standard TUTK). No reply and no push. Control values below. |
 
-Confirmed on the **RM5764V2** (firmware 2.1.1.7). The **RM5754HD** has no motor: it accepts `0x1001`
-silently, with no reply, no error and no effect on the session. A camera sends nothing back either way,
-and no other field or opcode reports whether it can move (DEVINFO has no capability field), so a client
-cannot detect support: it has to know the model.
+| Control | Move | Stops |
+|---|---|---|
+| `0` | stop | — |
+| `1` / `2` / `3` / `6` | up / down / left / right | only on a stop |
+| `0x3e` / `0x3f` / `0x3c` / `0x3d` | up / down / left / right | **by itself ~1.5 s after the last one**; another of these while it moves extends the move, a stop ends it sooner. Unconfirmed on a live camera. |
 
-- **The speed byte has no effect** on the RM5764V2: speeds 1, 4 and 8 move the camera equally far in
-  the same time. Distance is set by the time between the direction and the stop: 0.6 s of pan shifts
-  the picture by about a fifth of its width.
+- For a step of a chosen length, send a `0x3c`–`0x3f` move, then a stop after that time; if the stop is
+  lost, the camera still stops within ~1.5 s. For a longer move, repeat the move within 1.5 s. (All
+  unconfirmed until `0x3c`–`0x3f` have been run on a camera.)
+- Distance follows the time moved: 0.6 s of pan with control `3` shifts the picture by about a fifth of
+  its width. Unconfirmed: whether a `0x3c`–`0x3f` move covers the same distance per second, and whether the
+  camera stops it sooner than 1.5 s on its own.
+- Every move holds off motion alerts for 5 s, so the camera's own movement doesn't raise one
+  (unconfirmed live).
 - Works on a control-only session, and on a second session while another one streams.
-- Other control values (the standard TUTK diagonals, auto-pan and preset points; full list in
-  `35-other-model-opcodes.md`) are untested.
-- Whether the motor stops by itself at the end of its travel, or when the session that started it
-  ends without a stop, is unknown.
+- The other standard TUTK control values (diagonals, auto-pan, preset points; list in
+  `35-other-model-opcodes.md`) do nothing on these cameras.
+- Whether a `1`/`2`/`3`/`6` move stops by itself at the end of its travel, or when the session that started
+  it ends without a stop, is unknown.
 
 ### Video resolution
 
-`SETSTREAMCTRL` (`0x320`, above): quality byte `2` = 1080p, `1` = 720p. Persists across sessions. See
-`40-media-streaming.md` for the caveat that a physical parent handset caps this to 720p while active (`0x75a`/`0x74f`).
+`40-media-streaming.md` ("Resolution"): the quality values, the 1080p maximum, and the parent handset's
+720p lock.
 
 ## Telemetry / settings
 
@@ -140,6 +155,14 @@ cannot detect support: it has to know the model.
 |---|---|---|---|
 | `0x75a` → `0x75b` | GET | 4B `0` | Reply `int@0` = **1 if the physical parent handset is active, 0 if not.** While active, the camera caps video to 720p and rejects quality=2. |
 | `0x74f` | push | 4B | Async notify of the same state on change (`int@0`: parent on → 1, off → 0). Available as a push in addition to the poll. |
+
+### Wi-Fi status
+
+| Opcode | Direction | Payload | Semantics |
+|---|---|---|---|
+| `0x7a8` → `0x7a9` | GET | req 4B `0` | Reply 104B: `word0` = router signal level (%), `word1` = joined to the router (`1`), `word2` = internet reachable (`1`), `word3` = logged in to the ThroughTek server (`1`), `word4` = router ping time (ms), `word5` = router packet loss, `word6` not characterised (`3` seen), rest `0`. Answers without the `DEVINFO` prep. Not pushed: poll it. A camera whose internet access is blocked reports `word2` = `word3` = `0`. |
+
+`0x7bc` → `0x7bd` (the access point's SSID, mode, encryption and signal) is in `37-further-opcodes.md`.
 
 ### Lullaby / soothing sounds
 

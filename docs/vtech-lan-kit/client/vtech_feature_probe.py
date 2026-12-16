@@ -56,10 +56,10 @@ OTHER_MODEL = {
     "SETAMBZOOMSET":  (0xFF001002, "digital zoom step: 3B (reply 0xFF001003)"),
     "SETAMBPTEX":     (0xFF001000, "digital pan/tilt: 12B (reply 0xFF001001)"),
     "GET_LENS_CORRECTION": (0x781, "lens de-warp state (reply 0x782; SET 0x783)"),
-    "NIGHT_LIGHT_NEW":     (0x7d4, "multi-colour light: 8B on/off {s,0..} or RGB {0x20,R,G,B}; use --rgb"),
-    "NIGHT_LIGHT_BRIGHTNESS": (0x7c8, "new-light brightness: {custom?1:0, level}"),
-    "NIGHT_LIGHT_TIMER":   (0x7cc, "new-light sleep timer: {enabled, minutes}"),
-    "NIGHT_LIGHT_NEW_GET": (0x7da, "read new-light state"),
+    "NIGHT_LIGHT_NEW":     (0x7d4, "colour light: 8B {selector,R,G,B,0..}: 0 off, 0x20 = R,G,B; use --rgb"),
+    "NIGHT_LIGHT_BRIGHTNESS": (0x7c8, "colour-light brightness: byte@0 status (0 auto, 1 level), byte@1 level"),
+    "NIGHT_LIGHT_TIMER":   (0x7cc, "colour-light sleep timer: word1 enabled, word2 minutes"),
+    "NIGHT_LIGHT_GET":     (0x7c6, "read colour-light state: reply 0x7c7 {mode,R,G,B,0..}"),
     "GET_ENVIRONMENT":     (0x362, "ISP environment/anti-flicker mode byte (NOT humidity; reply 0x363)"),
     "GET_EXTENDED_PARAMS": (0x7ba, "extended params incl. humidity @38, temp tenths @36/@37 (reply 0x7bb)"),
     "GET_BRIGHTNESS": (0x602, "image brightness (reply 0x603; SET 0x604)"),
@@ -72,13 +72,14 @@ PTZ_CONTROL = {
     "stop": 0, "up": 1, "down": 2, "left": 3, "left_up": 4, "left_down": 5, "right": 6,
     "right_up": 7, "right_down": 8, "auto": 9, "set_point": 10, "clear_point": 11,
     "goto_point": 12, "flip": 19,
+    # Self-stopping moves: the camera stops ~1.5 s after the last one (unconfirmed live).
+    "hold_left": 0x3C, "hold_right": 0x3D, "hold_up": 0x3E, "hold_down": 0x3F,
 }
 
 # Names for labelling incoming opcodes that have no entry in the reference client's registry.
 PUSH_NAMES = {
     0x1fff: "EVENT_REPORT (push: motion/sound/temp)", 0x785: "DAYNIGHT_STATE (push)",
     0x738: "TEMP_NOTIFY (push)", 0x74f: "PARENT_ACTIVE (push)", 0x7ac: "PARAMS_CHANGE (push)",
-    0x7d9: "NIGHT_LIGHT_NEW_NOTIFY (push)", 0x7db: "NIGHT_LIGHT_NEW_NOTIFY (push)",
 }
 
 

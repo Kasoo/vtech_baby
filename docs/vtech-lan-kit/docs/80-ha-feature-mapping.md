@@ -8,12 +8,14 @@ the implementer can choose scope and structure.
 
 | Capability | Protocol | Natural HA concept | Notes |
 |---|---|---|---|
-| Night-light colour preset | SET `0x7a2` (0=off,1=yellow,2=orange,3=red); GET `0x7a0` | `light` (effect/preset list) or `select` | 4-state preset, not a dimmer. Control-only (no live-view needed). |
+| Night-light colour preset | SET `0x7a2` (0=off,1=yellow,2=orange,3=red); GET `0x7a0` | `light` (effect/preset list) or `select` | 4-state preset, not a dimmer. Control-only (no live-view needed). Only on a camera that answers `0x7a0`. |
+| Colour night-light | SET `0x7d4` (`0x20`, R, G, B / `0` off); GET `0x7c6` | `light` (RGB) | On a camera whose `DEVINFO` reports it (`@51` bit 1). Unconfirmed on a live camera. |
 | Status/online LED | SET `0x711`, GET `0x709` | `switch` | On/off (note the wire flag is "LED off"). |
 | Night-vision mode | SET `0x715` (Auto/On/Off), GET `0x713`, STATE push `0x785` | `select` (mode) + `binary_sensor` (night active) | Mode is the setting; `0x785` reports whether night/IR is currently active. |
+| Wi-Fi signal, internet access | GET `0x7a8` (`word0` signal %, `word2` internet) | `sensor` (%) + `binary_sensor` (connectivity), diagnostic | Not pushed: poll every few minutes. |
 | Video resolution | SET `0x320` (1080p/720p), GET `0x322` | `select` | Persists camera-side; capped to 720p while a parent handset is active. |
 | Sound detection on/off | SET `0x7b2`, GET `0x7b0` | `switch` | |
-| Pan / tilt | SET `0x1001` (direction, then stop) | `button` ×4 (one step per press) | Not acked and not readable: there is no position, and support can't be probed, so gate it on the model. Confirmed on the RM5764V2 only; the RM5754HD accepts it silently and has no motor. |
+| Pan / tilt | SET `0x1001` (`0x3c`–`0x3f`, then stop) | `button` ×4 (one step per press) | On a camera whose `DEVINFO` reports it (`@51` bit 3; by model on firmware that doesn't say). Not acked and not readable: there is no position. The camera stops a `0x3c`–`0x3f` move itself if the stop is lost (unconfirmed live). |
 | Motion detection sensitivity | SET `0x7a6`, GET `0x7a4` (off/low/med/high) | `select` | `0` = off. |
 | Temperature alert thresholds | SET `0x74d`, GET `0x74b` (enable + min/max) | `switch` + `number`×2 | Min/max in °C. |
 | Notification interval | SET `0x790`, GET `0x792` | `select` | Also governs event-push rate-limiting. |
@@ -30,7 +32,7 @@ the implementer can choose scope and structure.
 | Sound-detection sensitivity | params `0x734 @16` (1 low, 2 medium, 3 high) | `sensor` (read-only) | Not writable from the LAN; only the parent handset changes it. Re-read on `0x738` pushes. |
 | Parent-unit active | GET `0x75a`, push `0x74f` | `binary_sensor` | True while the physical handset is on; explains 720p capping. |
 | Recent-event history | `0x788`/`0x789` | attribute / event list | Motion events only; for sound and temperature history, record the `0x1fff` pushes. Clip playback is out of scope. |
-| Device model / firmware | `0x330`/`0x331` | device registry info | For the HA device entry. |
+| Device model / firmware | `0x330`/`0x331` | device registry info | For the HA device entry. The same reply says which of the night-lights, pan and tilt, and enhanced security the camera has (`70-device-info.md`). |
 
 See `85-ha-deployment.md` for how an integration ships and loads the native layer, and `90-ha-runtime.md`
 for SDK lifecycle, threading and reconnection inside Home Assistant.

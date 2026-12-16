@@ -14,11 +14,12 @@ Read in order:
 | [`10-transport-session.md`](10-transport-session.md) | Transport model, session establishment, and the connect/auth call sequence. |
 | [`20-ioctrl-framework.md`](20-ioctrl-framework.md) | The IOCtrl request/response model used by all control and telemetry. |
 | [`30-opcode-reference.md`](30-opcode-reference.md) | Every opcode: arguments, response layouts, and semantics. |
-| [`35-other-model-opcodes.md`](35-other-model-opcodes.md) | **Untested** opcodes for features other models have (PTZ, digital zoom, multi-colour light, humidity) — a starting point to verify with `../client/vtech_feature_probe.py`. |
+| [`35-other-model-opcodes.md`](35-other-model-opcodes.md) | Opcodes for features other models have (pan and tilt, digital zoom, colour night-light, humidity), mostly untested — a starting point to verify with `../client/vtech_feature_probe.py`. |
+| [`37-further-opcodes.md`](37-further-opcodes.md) | Opcodes known by name whose payloads this kit doesn't specify yet (humidity, sound sensitivity, Wi-Fi diagnostics, OTA, provisioning writes, the on-camera event database). Payloads unconfirmed. |
 | [`40-media-streaming.md`](40-media-streaming.md) | Starting video/audio, the stream bring-up sequence, codecs, and talk-back (audio to the camera). |
 | [`50-media-decryption.md`](50-media-decryption.md) | The live-view key exchange and the per-frame encryption scheme, in both directions. |
 | [`60-event-channel.md`](60-event-channel.md) | Asynchronous alert pushes and the stored-event list. |
-| [`70-device-info.md`](70-device-info.md) | Device information response layout. |
+| [`70-device-info.md`](70-device-info.md) | Device information response layout, and the capability flags: pan and tilt, colour night-light, enhanced security. |
 | [`80-ha-feature-mapping.md`](80-ha-feature-mapping.md) | How protocol capabilities map to Home-Assistant entity concepts. |
 | [`85-ha-deployment.md`](85-ha-deployment.md) | Shipping the native layer in a Home-Assistant integration: what ships, what the user supplies, patching the SDK at runtime with a prebuilt companion. |
 | [`90-ha-runtime.md`](90-ha-runtime.md) | Running the SDK inside Home Assistant: process-wide init, sessions, threading, errors and reconnection, teardown, fault isolation, streaming. |

@@ -25,12 +25,44 @@ Notes:
   preview; with it, ~10 fps with P-frames.
 - `SETSTREAMCTRL` persists camera-side, so resolution need not be set every session.
 - The camera caps resolution to 720p while a physical **parent handset** is active (poll `0x75a` /
-  observe push `0x74f`); with the parent off it serves whatever resolution is persisted.
+  observe push `0x74f`; the mechanism is the resolution lock under "Resolution" below); with the parent
+  off it serves whatever resolution is persisted.
   The cap is applied live and lifted live: turning the handset on drops a running 1080p stream to 720p,
   turning it off restores 1080p within seconds with no write. The resolution isn't
   pushed, so re-read `0x322` after each `0x74f`. **Don't send `SETSTREAMCTRL quality=2` during the cap:**
   it is accepted, the re-read shows 720p, and after the handset goes off the camera stays at 720p — the
   capped value seems to have replaced the stored preference (inferred from behaviour).
+
+## Resolution
+
+| Opcode | Name | Request | Reply |
+|---|---|---|---|
+| `0x320` | `IOTYPE_USER_IPCAM_SETSTREAMCTRL_REQ` | 8B: `word0` = channel, byte`@4` = quality | `0x321`: `int32` result, `0` = ok, `-1` = refused |
+| `0x322` | `IOTYPE_USER_IPCAM_GETSTREAMCTRL_REQ` | 8B: `word0` = channel | `0x323`: `word0` = channel, byte`@4` = current quality |
+
+Quality byte values:
+
+| Value | Resolution |
+|---|---|
+| `1` | 1280×720 |
+| `2` | 1920×1080 |
+| `3` | 848×480 |
+| `5` | 640×360 |
+
+On SET, a value other than `1`, `2`, `3` or `5` selects 720p; what GET then reports is not characterised.
+Only `1` and `2` have been exercised on a live camera; `3` and `5` are unconfirmed.
+
+1920×1080 is the highest stream resolution on every model in this family, including models with a
+3-megapixel sensor: the larger sensor area is used only for the digital pan/zoom window
+(`35-other-model-opcodes.md`), never as a stream size.
+
+**Resolution lock.** The parent handset identifies itself in `START` (`0x1ff`) with a client tag in
+`word1`: `0x78563412` (wire bytes `12 34 56 78` at `@4`). While a client that sent that tag is connected,
+the camera pins the resolution to 720p. A client that sends no tag cannot lift the lock. **A client must not
+send this tag**: it would pin 720p for every other client. This is the mechanism behind the handset cap
+above. Unconfirmed: the tag on the wire, and whether `SETSTREAMCTRL` during the lock replies `-1`; the
+change described above was accepted and the stored preference still changed. A client must tolerate `-1`
+from `SETSTREAMCTRL`.
 
 ## Receiving frames
 
@@ -39,7 +71,7 @@ payload plus frame-info metadata. Audio frames are read with `avRecvAudioData`. 
 **application-layer encrypted**; decrypt each with the scheme in `50-media-decryption.md` before use.
 
 - **Video codec:** H.264 (Annex-B NAL units after decryption), one access unit per frame. Resolution
-  1280×720 or 1920×1080 per the `SETSTREAMCTRL` quality byte. A keyframe (IDR, with SPS/PPS) every ~2 s;
+  per the `SETSTREAMCTRL` quality byte (see "Resolution"). A keyframe (IDR, with SPS/PPS) every ~2 s;
   ~11–14 fps at 1080p over the LAN.
 - **Audio codec:** `codec_id 0x8a` = **G.711 A-law, 8 kHz, mono** (in the SDK's codec enum, `0x89` is
   µ-law, `0x8a` A-law and `0x8c` PCM). Decrypted silence is `0xD5`, the A-law zero code. Frames are

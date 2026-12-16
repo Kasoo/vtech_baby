@@ -187,14 +187,17 @@ the change.
 ### Camera support
 The activation opcode is **ungated**: a camera that implements it acts on it unconditionally, so you
 **cannot** discover support by sending `0x7ef` — a camera that supports it would simply be activated by the
-probe. Establish support beforehand instead, by **either** of these (with neither, do not activate):
+probe. Establish support beforehand instead, from `DEVINFO`; only when the camera's `DEVINFO` reply is
+too short to carry the flag, by the owner's word (with neither, do not activate). Every known firmware
+sends the full reply, so the owner's word is a fallback that isn't expected to be needed:
 
-- **Firmware version (read over the wire).** `DEVINFO` (`0x330` → `0x331`) returns the camera's firmware
-  version at `@32` (`70-device-info.md`), and `DEVINFO` is already the required connect prep, so the version
-  is in hand before activation with no extra call. Treat **4.2.5.9 or newer** as
-  supporting enhanced: 4.2.5.9 is confirmed, and later builds are assumed to keep it (not checked). Compare
-  the four digits numerically, most significant first. An older version is unverified.
-- **The camera was enhanced before (owner-attested).** The camera does not report this over the wire; ask
+- **The camera says so (read over the wire).** `DEVINFO` (`0x330` → `0x331`) byte `@52` bit 0 is set
+  exactly when the camera's firmware supports enhanced security (`70-device-info.md`), and `DEVINFO` is
+  already the required connect prep, so the answer is in hand before activation with no extra call. The bit
+  clear means the firmware has no enhanced mode: don't activate. Support is per firmware build, not per
+  version number: the version series differ between models, and a later build of the same model can lack
+  it.
+- **The camera was enhanced before (owner-attested), only when `DEVINFO` can't say.** Ask
   the owner whether this camera has ever run in enhanced mode — for instance whether its pairing QR carried a
   **type-5** credential as opposed to a type-4 (plain) one (`05-provisioning.md`). Since §2 requires the
   camera to be plain *now*, this means a camera that was enhanced and has since been re-paired to plain.
@@ -294,7 +297,8 @@ if one is in use. Present it plainly, not alarmingly:
   `K` can send. Confirm they have physical access to the camera before activating. If a handset stops
   connecting afterwards, the factory-default route in §7 brings it back.
 - **Gate the offer.** Activate only when §2 holds and the camera satisfies a §7 support signal — its
-  firmware reads **4.2.5.9 or newer** over the wire, or the owner confirms it was enhanced before. For the parent, the
+  `DEVINFO` reports enhanced support (`@52` bit 0), or, when `DEVINFO` is too short to say, the owner
+  confirms it was enhanced before. A clear bit is a "no" that the owner can't override. For the parent, the
   owner confirms **either** that no physical handset is in use **or** that the handset's "Parent Unit Version"
   (Menu → Help → Product Info & Support, §7) is **4.2.1.2 or newer**; any other case is an explicit opt-in to the
   lockout risk. Always behind an explicit confirmation (§6).
