@@ -87,7 +87,7 @@ a connection, and encrypts the login and commands. For a camera in plain mode on
 → Repairs** offers the switch. It applies to every client, the parent handset included.
 
 **Before you switch**, read the [recovery guide](RECOVERY.md). Turning enhanced mode off, and getting out of
-any lockout, takes the camera's pair button, a Linux computer with Wi-Fi, and the `vtech-link` tool that
+any lockout, takes the camera's pair button, a computer with Wi-Fi (Linux or Windows), and the `vtech-link` tool that
 comes with the integration. Keep the parent handset switched off while the camera is in pairing mode.
 
 ## Hold to talk

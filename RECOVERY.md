@@ -16,8 +16,9 @@ it then answers only on its own Wi-Fi network.
   Note it down: the way back to plain gives the camera this password again, and the parent handset keeps
   working only if the camera has it.
 - **Physical access** to the camera's pair button and power.
-- **A Linux computer with 2.4 GHz Wi-Fi** that can run the tool (a laptop or a Raspberry Pi), with the tool
-  installed beforehand. Joining the camera's Wi-Fi drops its internet.
+- **A computer with 2.4 GHz Wi-Fi** that can run the tool, with the tool installed beforehand: Linux (a laptop or
+  a Raspberry Pi), or Windows (not tried yet). On a Mac you build the tool yourself ([The tool](#the-tool)).
+  Joining the camera's Wi-Fi drops the computer's internet.
 
 ## Which situation are you in?
 
@@ -42,18 +43,18 @@ Wi-Fi: in pairing mode the camera is rarely reachable on your home network.
    is in pairing mode sets a password of its own. If it has hung, [switch it fully off](#if-the-handset-hangs).
    If it no longer has the camera's password, it doesn't connect afterwards either:
    [reconnect it](#reconnect-the-handset) once the camera is plain.
-2. **Find the camera's Wi-Fi**, near the camera. Its name looks like `VTECH_xxxx_xxxx`:
-   ```
-   nmcli -f SSID,BSSID,CHAN dev wifi list | grep VTECH
-   ```
-3. **Its password** comes from the BSSID that the scan shows:
+2. **Find the camera's Wi-Fi**, near the camera. Its name looks like `VTECH_xxxx_xxxx`. You need its BSSID
+   (six pairs of hex digits) from a Wi-Fi scan:
+   - Linux: `nmcli -f SSID,BSSID,CHAN dev wifi list | grep VTECH`
+   - Windows: `netsh wlan show networks mode=bssid`, the `BSSID 1` line under the camera's network
+   - Mac: see [The tool](#on-a-mac)
+3. **Its password** comes from that BSSID:
    ```
    vtech-link softap-key <BSSID>
    ```
-4. **Join it** (this drops the computer's internet):
-   ```
-   nmcli dev wifi connect <VTECH_xxxx_xxxx> password <key>
-   ```
+4. **Join it** (this drops the computer's internet). On Linux:
+   `nmcli dev wifi connect <VTECH_xxxx_xxxx> password <key>`. On Windows or a Mac, pick it in the Wi-Fi menu and
+   type the key.
 5. **Find the camera's UID** (the camera is at 192.168.71.1 on its own Wi-Fi):
    ```
    vtech-link search --ip 192.168.71.1
@@ -72,9 +73,9 @@ Wi-Fi: in pairing mode the camera is rarely reachable on your home network.
 
 **If the camera refuses the password** (the tool says so and changes nothing), it has some other password.
 Run `recover` with `--new-password` and choose one. Then give Home Assistant the new password (the
-integration's **Reconfigure**, **Type the camera's AV password**). VTech's app doesn't have it either: once the
-handset is reconnected, add the camera to the app again from the handset's QR code. A handset doesn't have this password, so it stops connecting:
-[reconnect it](#reconnect-the-handset) afterwards.
+integration's **Reconfigure**, **Type the camera's AV password**). A handset doesn't have this password, so it
+stops connecting: [reconnect it](#reconnect-the-handset) afterwards. VTech's app doesn't have it either: once the
+handset is reconnected, add the camera to the app again from the handset's QR code.
 
 If pairing mode ends before the tool sees it, nothing changes: run it again and make the gesture again.
 
@@ -144,18 +145,42 @@ current password from it and finds the mode itself.
 
 ## The tool
 
-`vtech-link` is a command-line tool, installed with the Python package that the integration uses. It runs on
-Linux (x86_64 and 64-bit ARM) with Python 3.13 or newer. It sends nothing except what each command says, and
-it only changes the camera's password in `recover` and `bridge`.
+`vtech-link` is a command-line tool, installed with the Python package that the integration uses, and needs
+Python 3.13 or newer. It sends nothing except what each command says, and it only changes the camera's
+password in `recover` and `bridge`. Install it before you need it: joining the camera's Wi-Fi drops the
+computer's internet.
 
-- **On a Linux computer:** install [uv](https://docs.astral.sh/uv/), then `uv tool install vtech-link`. uv
-  fetches a suitable Python if the computer has none. Do this before joining the camera's Wi-Fi.
-- **In Home Assistant's container**, for the commands that run on your home network (`search`, `probe`,
-  `bridge`): `docker exec -it homeassistant vtech-link --help` (use your container's name, or `podman`). In
-  Home Assistant OS, the Advanced SSH & Web Terminal add-on with protection mode off gives the same
-  `docker exec`.
+### On Linux
 
-The commands:
+Ready-built for x86_64 and 64-bit ARM. Install [uv](https://docs.astral.sh/uv/), then `uv tool install
+vtech-link`. uv fetches a suitable Python if the computer has none.
+
+### On Windows
+
+Ready-built for 64-bit Windows on Intel or AMD, but **not tried yet**: please report how it goes. Install
+[uv](https://docs.astral.sh/uv/) (for example `winget install astral-sh.uv`), then, in a new terminal,
+`uv tool install vtech-link`. If Windows Firewall asks whether to allow Python, allow it. On the camera's Wi-Fi,
+always add `--ip 192.168.71.1`.
+
+### On a Mac
+
+There is no ready-built package for macOS, and the tool has never been run on one. You can build it from the
+source package, at your own risk: install Rust with [rustup](https://rustup.rs) and
+[uv](https://docs.astral.sh/uv/), then `uv tool install vtech-link`, which compiles it (a few minutes; it
+downloads the source of its Rust dependencies). If that fails, you are on your own; we can't test or support it.
+Two things to know:
+
+- Recent macOS hides Wi-Fi BSSIDs from most apps. If you can't see the camera network's BSSID, read it with a
+  Wi-Fi scanner app on a phone, or from another computer.
+- macOS may ask whether your terminal may find devices on the local network: allow it.
+
+### In Home Assistant's container
+
+For the commands that run on your home network (`search`, `probe`, `bridge`):
+`docker exec -it homeassistant vtech-link --help` (use your container's name, or `podman`). In Home Assistant
+OS, the Advanced SSH & Web Terminal add-on with protection mode off gives the same `docker exec`.
+
+### The commands
 
 | Command | What it does |
 |---|---|

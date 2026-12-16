@@ -60,7 +60,7 @@
       },
       "enhanced": {
         "title": "Enhanced security for {name}",
-        "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that itself: the [recovery guide]({recovery}) shows how, with a tool that comes with the integration and a Linux computer with Wi-Fi.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
+        "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that itself: the [recovery guide]({recovery}) shows how, with a tool that comes with the integration and a computer with Wi-Fi (Linux or Windows).\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
       },
       "enhanced_camera": {
         "title": "Has this camera run in enhanced mode?",
@@ -78,9 +78,9 @@
       },
       "enhanced_confirm": {
         "title": "Switch {name} to enhanced security?",
-        "description": "If the camera or the handset can't connect afterwards, the [recovery guide]({recovery}) shows how to recover. It needs you at the camera to press its pair button, and a Linux computer with Wi-Fi. Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
+        "description": "If the camera or the handset can't connect afterwards, the [recovery guide]({recovery}) shows how to recover. It needs you at the camera to press its pair button, and a computer with Wi-Fi (Linux or Windows). Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
         "data": {
-          "can_repair": "If I need to, I can reach the camera to press its pair button, and have a Linux computer with Wi-Fi"
+          "can_repair": "If I need to, I can reach the camera to press its pair button, and have a computer with Wi-Fi (Linux or Windows)"
         }
       }
     },
@@ -288,7 +288,7 @@
         "step": {
           "enhanced": {
             "title": "Enhanced security for {name}",
-            "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that itself: the [recovery guide]({recovery}) shows how, with a tool that comes with the integration and a Linux computer with Wi-Fi.\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
+            "description": "In plain mode the camera opens a session to any device on your network that knows its UID, and the login and every command cross the network unencrypted, so another device on it can read them, the camera's password included. Enhanced mode adds a key the camera checks before it accepts a connection, and encrypts (DTLS) the login and commands.\n\n**It applies to every client**, including the VTech parent handset. A handset on Parent Unit Version {min_parent} has been seen to keep working through the switch, and newer versions are expected to. An older one may stop connecting.\n\n**Undoing it takes the camera's pair button.** Nothing turns enhanced mode off over the network. The camera returns to plain mode, keeping its password, when it is sent that password while it is in pairing mode (on the RM5754HD, hold the pair button while powering it on). Home Assistant can't do that itself: the [recovery guide]({recovery}) shows how, with a tool that comes with the integration and a computer with Wi-Fi (Linux or Windows).\n\nThis camera's firmware: {firmware}. Enhanced mode has been seen to work on {min_camera}, and newer versions are expected to support it.\n\nNothing changes until the last step."
           },
           "enhanced_enabled": {
             "title": "Enhanced security is on",
@@ -310,9 +310,9 @@
           },
           "enhanced_confirm": {
             "title": "Switch {name} to enhanced security?",
-            "description": "If the camera or the handset can't connect afterwards, the [recovery guide]({recovery}) shows how to recover. It needs you at the camera to press its pair button, and a Linux computer with Wi-Fi. Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
+            "description": "If the camera or the handset can't connect afterwards, the [recovery guide]({recovery}) shows how to recover. It needs you at the camera to press its pair button, and a computer with Wi-Fi (Linux or Windows). Keep the handset switched off while the camera is in pairing mode.\n\nThe switch and the check after it take up to three minutes. The live view stops briefly while the camera restarts its connections. You can close this dialog: the switch carries on, and Repairs reports anything that goes wrong.",
             "data": {
-              "can_repair": "If I need to, I can reach the camera to press its pair button, and have a Linux computer with Wi-Fi"
+              "can_repair": "If I need to, I can reach the camera to press its pair button, and have a computer with Wi-Fi (Linux or Windows)"
             }
           }
         },
