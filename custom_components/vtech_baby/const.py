@@ -29,6 +29,10 @@ PAIRING_MODE_GRACE_S = 300.0
 
 # The README section on enhanced security and how to undo it, for the recovery text.
 RECOVERY_URL = "https://github.com/Kasoo/vtech_baby/blob/main/RECOVERY.md"
+# The user guides the pairing errors link to, and where to report a camera.
+CREDENTIALS_URL = "https://github.com/Kasoo/vtech_baby/blob/main/CREDENTIALS.md"
+COMPATIBILITY_URL = "https://github.com/Kasoo/vtech_baby/blob/main/COMPATIBILITY.md"
+ISSUES_URL = "https://github.com/Kasoo/vtech_baby/issues/new"
 
 # DEVINFO models this integration has been tested with: the RM5754HD reports "RM5754". Setup
 # warns about any other (config_flow, step "untested_model").

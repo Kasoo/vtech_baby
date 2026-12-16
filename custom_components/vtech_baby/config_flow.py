@@ -29,7 +29,10 @@ from .const import (
     CONF_PLAIN,
     CONF_QR,
     CONF_UID,
+    COMPATIBILITY_URL,
+    CREDENTIALS_URL,
     DOMAIN,
+    ISSUES_URL,
     TESTED_MODELS,
     TESTED_PRODUCT,
 )
@@ -48,6 +51,14 @@ PASSWORD_SCHEMA = vol.Schema({vol.Required(CONF_AV_PASSWORD): _PASSWORD})
 _UID_RE = re.compile(r"[A-Z0-9]{20}")          # the 20-character Kalay UID, upper case
 _NO_REPORT = {"invalid_uid", "wrong_camera", "pairing_mode"}  # errors the user can fix without telling us
 _STAY = {"invalid_uid"}                       # errors the form shows itself; the rest go back to the menu
+_LINKS = {"credentials": CREDENTIALS_URL, "compatibility": COMPATIBILITY_URL, "issues": ISSUES_URL}
+
+
+class _Keep(dict):
+    """Placeholders for str.format_map that leave an unknown {name} as it is."""
+
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
 
 
 class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
@@ -57,6 +68,8 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
         self._hub: Hub | None = None
         self._model: str | None = None                    # from the connection test
         self._cameras: list[provision.Credentials] = []   # a QR's cameras not yet configured, to pick from
+        self._skipped: list[provision.Skipped] = []        # a QR's cameras that can't be provisioned from it
+        self._error_args: dict[str, str] = {}              # placeholders for the last decode error's text
         self._pending: tuple[str, dict[str, Any]] | None = None   # entry awaiting the model warning
         self._qr_report: list[str] = []                   # the last pasted QR, for the compatibility report
         self._connect_report: list[str] = []              # the last connection test
@@ -75,23 +88,50 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
 
     async def _async_failed(self, errors: dict[str, str], menu: str) -> ConfigFlowResult:
         """Back to the method menu, saying what went wrong."""
-        strings = await async_get_translations(self.hass, self.hass.config.language, "config", {DOMAIN})
-        messages = [strings.get(f"component.{DOMAIN}.config.error.{e}", e) for e in sorted(set(errors.values()))]
+        messages = [await self._text(e) for e in sorted(set(errors.values()))]
         self._failure = f"**That didn't work.** {' '.join(messages)}{self._report}\n\n"
         return await (self.async_step_user() if menu == "user" else self.async_step_update())
 
-    # The pairing QR; a QR with several cameras goes on to the picker
+    async def _text(self, key: str, **args: str) -> str:
+        """An error string, with the guide links and the last decode error's placeholders filled in."""
+        strings = await async_get_translations(self.hass, self.hass.config.language, "config", {DOMAIN})
+        text = strings.get(f"component.{DOMAIN}.config.error.{key}", key)
+        return text.format_map(_Keep({**_LINKS, **self._error_args, **args}))
+
+    async def _skipped_notice(self) -> str:
+        """What the picker says about the QR's cameras it can't offer."""
+        notice = ""
+        for reason in ("no_credentials", "repeated_records"):
+            names = [f"{s.label} (camera {s.position})" if s.label else f"camera {s.position}"
+                     for s in self._skipped if s.reason == reason]
+            if names:
+                notice += "\n\n" + await self._text(f"skipped_{reason}", cameras=", ".join(names))
+        return notice
+
+    # The pairing QR; a QR with several cameras, or with cameras it can't add, goes on to the picker
     async def async_step_camera(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            found, errors = self._decode(user_input[CONF_QR])
+            decoded, errors = self._decode(user_input[CONF_QR])
             if errors:
                 await self._async_set_report(errors)
                 return await self._async_failed(errors, "user")
+            assert decoded is not None
             configured = self._async_current_ids()
-            self._cameras = [c for c in found if c.uid not in configured]
+            self._cameras = [c for c in decoded.cameras if c.uid not in configured]
+            self._skipped = decoded.skipped
+            if not self._cameras and self._skipped:
+                # The cameras with credentials are set up; the rest can't be added from this QR.
+                self._error_args = {"total": str(len(decoded.cameras) + len(self._skipped)),
+                                    "count": str(len(self._skipped))}
+                errors = {CONF_QR: "no_credentials"}
+                await self._async_set_report(errors)
+                return await self._async_failed(errors, "user")
             if not self._cameras:
                 return self.async_abort(reason="already_configured")   # rotated credentials: reauth
+            if self._skipped:
+                await self._async_set_report({"base": "skipped_cameras"})   # shown with the picker
+                return await self.async_step_pick_camera()
             if len(self._cameras) > 1:
                 return await self.async_step_pick_camera()
             result, errors = await self._async_add(self._cameras[0])
@@ -110,7 +150,8 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
         choices = {c.uid: f"{c.name or 'VTech'} ({c.uid[-4:]})" for c in self._cameras}
         return self.async_show_form(step_id="pick_camera", errors=errors,
                                     data_schema=vol.Schema({vol.Required(CONF_UID): vol.In(choices)}),
-                                    description_placeholders={"report": self._report})
+                                    description_placeholders={"report": self._report,
+                                                              "notice": await self._skipped_notice()})
 
     # Typed credentials: the UID and AV password, e.g. from the cloud helper
     async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -128,7 +169,8 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
                     return await self._async_failed(errors, "user")
         suggested = {CONF_UID: user_input[CONF_UID]} if user_input else {}
         return self.async_show_form(step_id="manual", errors=errors,
-                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested))
+                                    data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, suggested),
+                                    description_placeholders={"credentials": CREDENTIALS_URL})
 
     async def _async_add(self, creds: provision.Credentials
                          ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
@@ -176,11 +218,18 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._entry()
         if user_input is not None:
-            found, errors = self._decode(user_input[CONF_QR])
+            decoded, errors = self._decode(user_input[CONF_QR])
             if errors:
                 await self._async_set_report(errors)
+            found = decoded.cameras if decoded else []
             creds = next((c for c in found if c.uid == entry.unique_id), None)
-            if not errors and creds is None:
+            if not errors and creds is None and decoded and decoded.skipped:
+                # The camera may be one the QR lists without credentials.
+                self._error_args = {"total": str(len(found) + len(decoded.skipped)),
+                                    "count": str(len(decoded.skipped))}
+                errors = {CONF_QR: "no_credentials"}
+                await self._async_set_report(errors)
+            elif not errors and creds is None:
                 errors = {CONF_QR: "wrong_camera"}
             if creds is not None:
                 result, errors = await self._async_update(entry, creds)
@@ -223,16 +272,22 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
             del updates[CONF_MAC]                   # typed credentials carry none; keep the stored one
         return self.async_update_reload_and_abort(entry, data_updates=updates), {}
 
-    def _decode(self, text: str) -> tuple[list[provision.Credentials], dict[str, str]]:
+    def _decode(self, text: str) -> tuple[provision.Decoded | None, dict[str, str]]:
         self._qr_report, self._connect_report, self._report = report.qr_lines(text), [], ""
+        self._error_args = {}
         try:
-            return provision.cameras(text), {}
-        except provision.UnsupportedModel as err:
+            return provision.decode(text), {}
+        except provision.NoCredentials as err:
             _LOG.debug("pairing QR: %s", err)
-            return [], {CONF_QR: "unsupported_model"}
+            self._error_args = {"total": str(err.total), "count": str(len(err.skipped))}
+            return None, {CONF_QR: "no_credentials"}
+        except provision.UntestedFormat as err:
+            _LOG.debug("pairing QR: %s", err)
+            self._error_args = {"version": str(err.version)}
+            return None, {CONF_QR: "untested_format" if err.key else "untested_format_unreadable"}
         except provision.InvalidQr as err:
             _LOG.debug("invalid pairing QR: %s", err)
-            return [], {CONF_QR: "invalid_qr"}
+            return None, {CONF_QR: "invalid_qr"}
 
     async def _async_test(self, creds: provision.Credentials
                           ) -> tuple[provision.Credentials, dict[str, str]]:

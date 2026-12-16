@@ -56,16 +56,26 @@ QR can carry **several cameras**. The types that appear:
 
 | Type | Field |
 |---|---|
-| `2` | device name (e.g. `VTECH_5754_xxxx`); a name marking an unsupported model flags the camera invalid |
+| `2` | device name (e.g. `VTECH_5754_xxxx`) |
 | `3` | **UID** (the Kalay device identifier, `VTECH_UID`) |
 | `4` | **AV password**, for a **plain**-mode camera (no authKey) |
 | `5` | **AV password**, for an **enhanced**-mode camera (authKey + DTLS) |
 | `7` | MAC address (6 bytes) |
-| `8` | model name (a string). The RM5754HD's QR has none; this kit's provisioners and the integration treat a camera that has one as an unsupported model |
+| `8` | model name (a string, e.g. `RM5764V2`). The RM5754HD's QR has none. Not a credential: a camera with a UID and an AV password is provisioned whatever its model |
 | `6` | device identifier (the 24-byte VTech ID); not part of the credential set |
 | `1` | ignored |
 
 The UID (type 3) and the AV password (type 4 or 5) are the credentials carried by the QR.
+
+**A QR can list a camera without its credentials.** Some version-5 QRs carry, for a camera, only its model
+name (type 8) and no UID or AV password, and a QR can list several cameras this way. Why a QR omits
+them is not known. Such a camera can't be provisioned from the QR: its UID answers a LAN search
+(`10-transport-session.md`), and its AV password has to come from elsewhere, such as the owner's VTech account
+(`06-cloud-credentials-pro.md`, `06-cloud-credentials-plus.md`). A client should provision the cameras that do
+carry credentials and say which ones it couldn't.
+
+**A type repeated under one camera index** has not been seen. A client should not merge the two values: it
+can't tell which camera each belongs to.
 
 **The credential type encodes the per-camera security mode.** A password under **type 5** means the camera is
 enhanced (connect with the derived authKey, DTLS AV login); a password under **type 4** means it is plain
@@ -116,6 +126,13 @@ envelope (with the keys in "App-wide constants"), differing in the header and th
   lists the parent unit's cameras (indexes 0 and 1 for two cameras). Its body is reported as 32 bytes, too
   short to hold a UID and AV password for each camera, so the QR most likely does not carry the credentials.
   A structure report of a real RM5766V2 QR would settle both points and show which records it carries.
+
+- **Versions `0x02`, `0x03` and `0x04`** have not been seen from a camera. They are expected to be
+  `[ver][plaintext_len:2 big-endian][AES-128-CBC]`, version 3 under the version-3 key and IV, versions 2 and 4
+  under the VT or LF key, with an ASCII plaintext of records separated by `|`, each five comma-separated fields:
+  device name, UID, a credential, a device identifier and a MAC. Version 3 is expected to mark an enhanced
+  camera. None of this is confirmed; the integration recognises these versions and reports them, but does not
+  provision from them.
 
 - **Other version bytes** have not been characterised. The envelope is likely the same; the header and
   payload shape are unknown until one is seen.

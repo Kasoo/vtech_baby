@@ -53,8 +53,10 @@ before you choose whether to add it anyway.
 
 [`COMPATIBILITY.md`](COMPATIBILITY.md) walks through
 checking a different model against your own camera — classifying its pairing QR, and probing whether it
-connects — and what to include in a report. Both pairing-QR formats seen so far are supported: the
-RM5754HD's, and the shorter one some other models (such as the RM5764HD) show.
+connects — and what to include in a report. The integration reads both pairing-QR formats seen so far: the
+RM5754HD's, and the shorter one some other models (such as the RM5764HD) show. Some QRs list a camera without
+its UID and password; the integration says so, and [`CREDENTIALS.md`](CREDENTIALS.md) describes other ways to
+get them.
 
 ## What you need
 

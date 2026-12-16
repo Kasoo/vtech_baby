@@ -56,9 +56,14 @@ The known formats:
 |---|---|---|
 | **`0x05`** | `v5-ok` | The documented format. The QR carries each camera's UID **and** AV password, so the full credential set is provisioned offline from it. The report lists each camera with its mode: `enhanced` (password under TLV type 5, authKey derived) or `plain` (type 4, no authKey). This is the RM5754HD (enhanced). |
 | **`0x01`** | `v1-plain` | The QR carries each camera's UID and an 8-character token, which is the AV password of a **plain**-mode camera. It is provisioned offline with **no authKey**. (Observed on the RM5764HD / RM7766.) |
-| **`0x05`** | `v5-no-credentials` | The QR decrypts and lists its cameras, but no camera has both a UID and an AV password, so the credentials are not in the QR and it can't be provisioned offline. |
+| **`0x05`** | `v5-no-credentials` | The QR decrypts and lists its cameras, but no camera has both a UID and an AV password, so the credentials are not in the QR and it can't be provisioned offline. [`CREDENTIALS.md`](CREDENTIALS.md) describes other ways to get them. |
 | **`0x05`** | `v5-malformed` | A version-5 header, but no known key decrypts the body. |
 | anything else | `unknown-version` | Not a format this tool knows. |
+
+Adding the camera in Home Assistant reads the QR the same way. If the QR lists some cameras without a UID and
+password, it offers the others and names the ones it can't add. Versions `0x02`, `0x03` and `0x04` are formats
+we know exist but have never seen from a camera: Home Assistant recognises them and asks for a report, and this
+tool calls them `unknown-version`. Please report any of these (Step 4).
 
 If you get **`v5-ok`** or **`v1-plain`**, go to Step 2. For any other verdict, `--inspect` also prints a
 **QR report**: what it could make of the QR, with every value masked (each letter shown as `A` or `a`, each

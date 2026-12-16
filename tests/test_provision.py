@@ -116,12 +116,72 @@ def test_v5_qr_with_several_cameras_and_both_modes():
         "TESTUID0000000000002", "Pl4inPwd", "", True, "VTECH_5754_bbbb")
 
 
-def test_v5_unsupported_model_is_skipped():
-    flagged = (2, [(3, b"TESTUID0000000000003"), (5, b"Xx9Yy8Zz"), (8, b"\x01")])
-    assert [c.uid for c in provision.cameras(make_qr_cameras([*V5_CAMERAS, flagged]))] == [
-        "TESTUID0000000000001", "TESTUID0000000000002"]
-    with pytest.raises(provision.UnsupportedModel):
-        provision.cameras(make_qr_cameras([flagged]))
+def test_v5_model_name_is_not_a_credential():
+    """Type 8 is the model name: a camera that also has a UID and a password is provisioned."""
+    c, = provision.cameras(make_qr_cameras([(0, [(3, b"TESTUID0000000000003"), (5, b"Xx9Yy8Zz"), (8, b"RM5764V2")])]))
+    assert (c.uid, c.av_password) == ("TESTUID0000000000003", "Xx9Yy8Zz")
+
+
+def test_v5_model_names_only_is_no_credentials():
+    with pytest.raises(provision.NoCredentials) as err:
+        provision.cameras(make_qr_cameras([(0, [(8, b"RM5766V2")]), (1, [(8, b"RM5766V2")])]))
+    assert [(s.position, s.label, s.reason) for s in err.value.skipped] == [
+        (1, "RM5766V2", "no_credentials"), (2, "RM5766V2", "no_credentials")]
+    assert err.value.total == 2
+
+
+def test_v5_some_cameras_without_credentials():
+    d = provision.decode(make_qr_cameras([V5_CAMERAS[0], (1, [(2, b"VTECH_5766_cccc"), (8, b"RM5766V2")])]))
+    assert [c.uid for c in d.cameras] == ["TESTUID0000000000001"]
+    assert [(s.position, s.label, s.reason) for s in d.skipped] == [(2, "RM5766V2", "no_credentials")]
+    assert d.key == "VT"
+
+
+def test_v5_repeated_type_is_not_merged():
+    """Two cameras under one index: neither is provisioned with the other's fields."""
+    spliced = (0, [(2, b"VTECH_5754_bbbb"), (3, b"TESTUID0000000000002"), (4, b"Pl4inPwd")])
+    d = provision.decode(make_qr_cameras([V5_CAMERAS[0], spliced, (1, V5_CAMERAS[1][1])]))
+    assert [c.uid for c in d.cameras] == ["TESTUID0000000000002"]
+    assert [(s.position, s.reason) for s in d.skipped] == [(1, "repeated_records")]
+    with pytest.raises(InvalidQr, match="repeat"):
+        provision.cameras(make_qr_cameras([V5_CAMERAS[0], spliced]))
+
+
+def encrypt_qr(header, pt, key, iv):
+    pt += b"\x00" * (-len(pt) % 16)
+    enc = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    return base64.b64encode(header + enc.update(pt) + enc.finalize()).decode()
+
+
+def test_lf_key():
+    pt = b"".join(bytes([0, t, len(v)]) + v for t, v in FIELDS)
+    d = provision.decode(encrypt_qr(bytes([5]) + struct.pack(">H", len(pt)), pt,
+                                    provision.QR_AES_KEY_LF, provision.QR_AES_IV))
+    assert (d.key, d.cameras[0].uid) == ("LF", "TESTUID0000000000001")
+    v1 = b"1,VTECH_5764_abcd,TESTUID0000000000001,Tok3nAB1"
+    d = provision.decode(encrypt_qr(bytes([1, len(v1)]), v1, provision.QR_AES_KEY_LF, provision.QR_AES_IV))
+    assert (d.key, d.cameras[0].av_password) == ("LF", "Tok3nAB1")
+
+
+CSV_RECORD = b"VTECH_5766_dddd,TESTUID0000000000004,Cr3dXyzW,0011223344556677,001122334455"
+
+
+@pytest.mark.parametrize("version, key, iv, label", [
+    (3, provision.QR_V3_KEY, provision.QR_V3_IV, "v3"),
+    (2, provision.QR_AES_KEY, provision.QR_AES_IV, "VT"),
+    (4, provision.QR_AES_KEY_LF, provision.QR_AES_IV, "LF"),
+])
+def test_untested_versions_are_recognised_not_provisioned(version, key, iv, label):
+    pt = CSV_RECORD + b"|" + CSV_RECORD
+    with pytest.raises(provision.UntestedFormat) as err:
+        provision.cameras(encrypt_qr(bytes([version]) + struct.pack(">H", len(pt)), pt, key, iv))
+    assert (err.value.version, err.value.key, err.value.records) == (version, label, 2)
+
+
+def test_untested_version_that_does_not_decrypt():
+    with pytest.raises(provision.UntestedFormat) as err:
+        provision.cameras(base64.b64encode(bytes([3, 0, 16]) + bytes(range(16))).decode())
+    assert (err.value.version, err.value.key) == (3, None)
 
 
 def test_v5_both_password_types_is_enhanced():
@@ -131,7 +191,8 @@ def test_v5_both_password_types_is_enhanced():
 
 def test_parity_with_kit_several_cameras():
     kit = _kit("vtech_provision")
-    for qr in (make_qr_cameras(V5_CAMERAS), make_v1_qr(V1_CAMERAS)):
+    with_model = [(0, [(3, b"TESTUID0000000000003"), (5, b"Xx9Yy8Zz"), (8, b"RM5764V2")])]
+    for qr in (make_qr_cameras(V5_CAMERAS), make_v1_qr(V1_CAMERAS), make_qr_cameras(with_model)):
         ours, theirs = provision.cameras(qr), kit.provision_all_from_qr(qr)
         assert [(c.uid, c.av_password, c.authkey, c.plain) for c in ours] == \
             [(c.uid, c.av_password, c.authkey, c.plain) for c in theirs]
@@ -144,7 +205,7 @@ def test_v1_shaped_but_implausible_is_invalid():
 
 
 def test_missing_password_rejected():
-    with pytest.raises(InvalidQr, match="no UID"):
+    with pytest.raises(provision.NoCredentials, match="UID"):
         provision.provision(make_qr([(3, b"TESTUID0000000000001")]))
 
 
@@ -157,11 +218,13 @@ def test_parity_with_kit(pwd):
         (theirs.uid, theirs.av_password, theirs.authkey, theirs.account)
     assert (provision.QR_AES_KEY, provision.QR_AES_IV, provision.HKDF_MASTER_KEY, provision.FACTORY_AV_PASSWORD) == \
         (kit.QR_AES_KEY, kit.QR_AES_IV, kit.HKDF_MASTER_KEY, kit.FACTORY_AV_PASSWORD)
+    assert (provision.QR_AES_KEY_LF, provision.QR_V3_KEY, provision.QR_V3_IV) == \
+        (kit.QR_AES_KEY_LF, kit.QR_V3_KEY, kit.QR_V3_IV)
 
 
 
-def test_v5_unsupported_flag_wins_over_a_missing_password():
-    with pytest.raises(provision.UnsupportedModel):
+def test_v5_uid_without_password_is_no_credentials():
+    with pytest.raises(provision.NoCredentials):
         provision.cameras(make_qr_cameras([(0, [(3, b"TESTUID0000000000003"), (8, b"\x01")])]))
 
 

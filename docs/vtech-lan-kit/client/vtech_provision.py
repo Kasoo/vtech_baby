@@ -13,7 +13,7 @@ The route (specified in `../docs/05-provisioning.md`):
     2. plaintext = AES-128-CBC(key, iv).decrypt(ciphertext)   # NoPadding; key/iv per qr_key_candidates
     3. plaintext[:len] is a TLV: <camera-index:1> <type:1> <len:1> <value> ...
          type 2 = name   type 3 = UID   type 4 = AV password (plain camera)
-         type 5 = AV password (enhanced camera)   type 7 = MAC   type 8 = model name (treated as unsupported)
+         type 5 = AV password (enhanced camera)   type 7 = MAC   type 8 = model name
        Records are grouped by camera index; one QR can carry several cameras.
     4. enhanced camera: authKey = base62_8( HKDF-SHA256(salt=HKDF_MASTER_KEY, ikm=AV_password)[:8] each %62 )
        plain camera: no authKey (connect without one)
@@ -74,7 +74,7 @@ AV_ACCOUNT = "admin"  # constant AV-channel account for the RM series
 _BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 # TLV field types seen in the pairing QR.
-TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_UNSUPPORTED = 2, 3, 4, 5, 7, 8
+TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_MODEL = 2, 3, 4, 5, 7, 8
 
 
 # --- AES-128-CBC (prefer a real lib; fall back to a minimal pure-Python impl) ----------
@@ -289,7 +289,7 @@ def _decode_v5_cameras(pt: bytes) -> list[dict]:
         i += 3 + ln
     cameras = []
     for idx, fields in groups.items():
-        if TLV_UNSUPPORTED in fields or TLV_UID not in fields:
+        if TLV_UID not in fields:
             continue
         plain = TLV_AVPWD_PLAIN in fields and TLV_AVPWD not in fields   # both: enhanced
         pwd = fields.get(TLV_AVPWD_PLAIN if plain else TLV_AVPWD)
@@ -317,8 +317,8 @@ def decode_pairing_qr_all(qr: str,
 
     Returns [{index, uid, av_password, plain, name, mac, fields:{type:bytes}}], in QR order.
     `plain` is True when the password is under TLV type 4 (plain camera, no authKey) and False
-    for type 5 (enhanced camera). Cameras flagged unsupported (type 8), or missing a UID or a
-    password, are skipped. `qr` is the raw text the QR encodes (whitespace tolerated).
+    for type 5 (enhanced camera). Type 8 is the model name, not a credential. Cameras missing a UID or a
+    password are skipped. `qr` is the raw text the QR encodes (whitespace tolerated).
 
     With no explicit key/IV, each applicable key is tried (see qr_key_candidates) and the first
     that yields a usable camera wins; pass key and iv to force one.
@@ -425,82 +425,117 @@ def _text_kind(text: str) -> str:
     return "text"
 
 
-def _tlv(pt: bytes) -> dict[int, list[tuple[int, int]]] | None:
-    """The plaintext as `<camera index><type><len><value>` records, if it parses as such: camera index
-    -> [(type, length)]. None if it doesn't look like TLV."""
-    out: dict[int, list[tuple[int, int]]] = {}
+def _dec(ct: bytes, key: bytes, iv: bytes) -> bytes | None:
+    """The plaintext, or None if the ciphertext isn't whole blocks."""
+    return _aes_cbc_decrypt(key, iv, ct) if ct and len(ct) % 16 == 0 else None
+
+
+def _trim(pt: bytes, declared: int) -> bytes:
+    """The plaintext cut to its declared length, when that fits."""
+    return pt[:declared] if 0 < declared <= len(pt) else pt
+
+
+def _walk_tlv(pt: bytes) -> list[tuple[int, int, bytes]] | None:
+    """The plaintext as `<camera index><type><len><value>` records, or None if it doesn't parse as such.
+    A type-0 record starts the zero padding, which must be all zero; a last record cut short is dropped."""
+    records: list[tuple[int, int, bytes]] = []
     i = 0
     while i + 3 <= len(pt):
         idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
         if typ == 0:
-            break                                     # the zero padding
-        if idx > 16 or typ > 32 or i + 3 + ln > len(pt):
+            return records if records and not any(pt[i:]) else None
+        if idx > 16 or typ > 32:
             return None
-        out.setdefault(idx, []).append((typ, ln))
+        if i + 3 + ln > len(pt):
+            return records or None
+        records.append((idx, typ, pt[i + 3:i + 3 + ln]))
         i += 3 + ln
-    if not out or any(pt[i:]):
+    return records if records and not any(pt[i:]) else None
+
+
+def _group_tlv(records: list[tuple[int, int, bytes]]) -> list[tuple[int, dict[int, bytes], set[int]]]:
+    """Records grouped by camera index, in QR order: (index, {type: value}, types seen more than once)."""
+    groups: dict[int, tuple[dict[int, bytes], set[int]]] = {}
+    for idx, typ, value in records:
+        fields, repeated = groups.setdefault(idx, ({}, set()))
+        if typ in fields:
+            repeated.add(typ)
+        fields[typ] = value
+    return [(idx, f, r) for idx, (f, r) in groups.items()]
+
+
+def _v5_records(raw: bytes) -> tuple[list[tuple[int, int, bytes]], str] | None:
+    """A version-5 QR's TLV records and the key that gave them, or None if no key does."""
+    if len(raw) < 3:
         return None
-    return out
+    ct, declared = raw[3:], int.from_bytes(raw[1:3], "big")
+    for key, iv, label in qr_key_candidates(5):
+        pt = _dec(ct, key, iv)
+        if pt is None:
+            return None
+        records = _walk_tlv(_trim(pt, declared))
+        if records:
+            return records, label
+    return None
 
 
-def _is_text(pt: bytes) -> bool:
-    body = pt.rstrip(b"\x00")
-    return bool(body) and all(0x20 <= b <= 0x7E for b in body)
-
-
-def _report_decrypt(ct: bytes, version: int) -> tuple[bytes | None, str]:
-    """The plaintext under the first known key that gives TLV records or text, and that key's label.
-    With no such key, the first key's plaintext and "none"."""
-    if not ct or len(ct) % 16:
-        return None, "none"
-    first = None
-    for key, iv, label in qr_key_candidates(version):
-        pt = _aes_cbc_decrypt(key, iv, ct)
-        if _tlv(pt) or _is_text(pt):
-            return pt, label
-        first = first or pt
-    return first, "none"
-
-
-def _key_line(label: str) -> str:
-    return (f"key: {label}" if label != "none"
-            else "key: none of the known keys gives TLV records or text")
+def _csv_records(raw: bytes) -> tuple[list[list[bytes]], str] | None:
+    """A version 2-4 QR's records and the key that gave them, or None if no key does. Expected layout,
+    never seen from a camera: `[ver][len:2 BE][AES-CBC]`, ASCII records separated by `|`, each five
+    comma-separated fields (device name, uid, code, guid, mac). See ../docs/05-provisioning.md."""
+    if len(raw) < 3:
+        return None
+    ct, declared = raw[3:], int.from_bytes(raw[1:3], "big")
+    for key, iv, label in qr_key_candidates(raw[0]):
+        pt = _dec(ct, key, iv)
+        if pt is None:
+            return None
+        text = _trim(pt, declared).rstrip(b"\x00")
+        if not text or not all(0x20 <= b <= 0x7E for b in text):
+            continue
+        records = [r.split(b",") for r in text.split(b"|")]
+        if all(len(r) == 5 for r in records):
+            return records, label
+    return None
 
 
 def _shape(pt: bytes) -> str:
     """How a decrypted plaintext looks."""
-    body = pt.rstrip(b"\x00")
-    if _tlv(pt):
+    text = pt.rstrip(b"\x00")
+    if _walk_tlv(pt):
         return "TLV records"
-    if _is_text(pt):
-        return f"ASCII, {body.count(b',') + 1} comma-separated fields" if b"," in body else "ASCII"
+    if text and all(0x20 <= b <= 0x7E for b in text):
+        return f"ASCII, {text.count(b',') + 1} comma-separated fields" if b"," in text else "ASCII"
     return "binary (not TLV or ASCII: a different key, or not this envelope)"
+
+
+def _header_lines(declared: int, ct: bytes) -> list[str]:
+    lines = [f"header: length field {declared}; ciphertext {len(ct)} bytes; "
+             f"block aligned {'yes' if len(ct) % 16 == 0 else 'no'}"]
+    if len(ct) < declared:
+        lines.append("note: ciphertext shorter than the length field: the text looks cut short")
+    return lines
 
 
 def _v5_lines(raw: bytes) -> list[str]:
     if len(raw) < 3:
         return ["header: too short for a version-5 header (3 bytes)"]
-    declared, ct = int.from_bytes(raw[1:3], "big"), raw[3:]
-    lines = [f"header: length field {declared}; ciphertext {len(ct)} bytes; "
-             f"block aligned {'yes' if len(ct) % 16 == 0 else 'no'}"]
-    if len(ct) < declared:
-        lines.append("note: ciphertext shorter than the length field: the text looks cut short")
-    pt, label = _report_decrypt(ct, 5)
-    if pt is None:
+    ct, declared = raw[3:], int.from_bytes(raw[1:3], "big")
+    lines = _header_lines(declared, ct)
+    found = _v5_records(raw)
+    if found is None:
+        pt = _dec(ct, QR_AES_KEY_VT, QR_AES_IV)
+        if pt is not None:
+            lines.append("key: none of VT, LF gives TLV records")
+            lines.append(f"plaintext (VT key): {_shape(pt)}")
         return lines
-    lines.append(_key_line(label))
-    lines.append(f"plaintext: {_shape(pt)}")
-    records: dict[int, dict[int, bytes]] = {}
-    i = 0
-    while i + 3 <= len(pt):
-        idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
-        if typ == 0 or i + 3 + ln > len(pt):
-            break
-        records.setdefault(idx, {})[typ] = pt[i + 3:i + 3 + ln]
-        i += 3 + ln
-    lines.append(f"cameras in QR: {len(records)}")
-    known = {TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_UNSUPPORTED}
-    for n, (idx, f) in enumerate(records.items(), 1):
+    records, key = found
+    lines.append(f"key: {key}")
+    lines.append("plaintext: TLV records")
+    groups = _group_tlv(records)
+    lines.append(f"cameras in QR: {len(groups)}")
+    known = {TLV_NAME, TLV_UID, TLV_AVPWD_PLAIN, TLV_AVPWD, TLV_MAC, TLV_MODEL}
+    for n, (idx, f, repeated) in enumerate(groups, 1):
         types = " ".join(f"{t}:{len(v)}" for t, v in sorted(f.items()))
         lines.append(f"camera {n}: index {idx}; types (type:length) {types}")
         parts = [f"uid {_field(f[TLV_UID])}" if TLV_UID in f else "uid missing"]
@@ -514,8 +549,10 @@ def _v5_lines(raw: bytes) -> list[str]:
             parts.append("password missing")
         if TLV_NAME in f:
             parts.append(f"name has VTECH_ {'yes' if b'VTECH_' in f[TLV_NAME] else 'no'}")
-        if TLV_UNSUPPORTED in f:
-            parts.append(f"flagged unsupported model (type 8, {_field(f[TLV_UNSUPPORTED])})")
+        if TLV_MODEL in f:
+            parts.append(f"model (type 8) {_field(f[TLV_MODEL])}")
+        if repeated:
+            parts.append(f"repeats types {' '.join(str(t) for t in sorted(repeated))}")
         unknown = sorted(set(f) - known)
         if unknown:
             parts.append(f"unknown types {' '.join(str(t) for t in unknown)}")
@@ -527,21 +564,25 @@ def _v5_lines(raw: bytes) -> list[str]:
 def _v1_lines(raw: bytes) -> list[str]:
     if len(raw) < 2:
         return ["header: too short for a version-1 header (2 bytes)"]
-    declared, ct = raw[1], raw[2:]
-    lines = [f"header: length field {declared}; ciphertext {len(ct)} bytes; "
-             f"block aligned {'yes' if len(ct) % 16 == 0 else 'no'}"]
-    if len(ct) < declared:
-        lines.append("note: ciphertext shorter than the length field: the text looks cut short")
-    pt, label = _report_decrypt(ct, 1)
+    ct, declared = raw[2:], raw[1]
+    lines = _header_lines(declared, ct)
+    pt, key = None, None
+    for k, iv, label in qr_key_candidates(1):
+        p = _dec(ct, k, iv)
+        if p is not None and (text := p.rstrip(b"\x00")) and all(0x20 <= b <= 0x7E for b in text):
+            pt, key = p, label
+            break
     if pt is None:
+        pt = _dec(ct, QR_AES_KEY_VT, QR_AES_IV)
+        if pt is not None:
+            lines.append("key: none of VT, LF gives ASCII")
+            lines.append(f"plaintext (VT key): {_shape(pt)}")
         return lines
-    lines.append(_key_line(label))
+    lines.append(f"key: {key}")
     lines.append(f"plaintext: {_shape(pt)}")
-    if not _is_text(pt):
-        return lines
-    body = pt.rstrip(b"\x00")
-    parts = body.split(b",")
-    lines.append(f"masked: {_mask(body)}")
+    text = pt.rstrip(b"\x00")
+    parts = text.split(b",")
+    lines.append(f"masked: {_mask(text)}")
     lines.append(f"fields: {len(parts)} ({'a multiple of 4' if len(parts) % 4 == 0 else 'not a multiple of 4'})")
     for n, i in enumerate(range(0, len(parts) - len(parts) % 4, 4), 1):
         idx, name, uid, token = parts[i:i + 4]
@@ -550,27 +591,55 @@ def _v1_lines(raw: bytes) -> list[str]:
     return lines
 
 
+def _csv_lines(raw: bytes) -> list[str]:
+    """A version 2-4 QR: comma-separated records, by their expected layout (never seen from a camera)."""
+    if len(raw) < 3:
+        return ["header: too short for a 3-byte header"]
+    ct, declared = raw[3:], int.from_bytes(raw[1:3], "big")
+    lines = _header_lines(declared, ct)
+    found = _csv_records(raw)
+    if found is None:
+        labels = ", ".join(label for _k, _iv, label in qr_key_candidates(raw[0]))
+        lines.append(f"key: none of {labels} gives records of 5 comma-separated fields")
+        k, iv, _label = qr_key_candidates(raw[0])[0]
+        pt = _dec(ct, k, iv)
+        if pt is not None:
+            lines.append(f"plaintext (first key): {_shape(pt)}")
+        return lines
+    records, key = found
+    lines.append(f"key: {key}")
+    lines.append(f"records: {len(records)}, 5 fields each")
+    for n, fields in enumerate(records, 1):
+        lines.append(f"record {n}: " + "; ".join(_field(f) for f in fields))
+        lines.append(f"record {n}: masked " + ",".join(_mask(f) for f in fields))
+    return lines
+
+
 def _unknown_lines(raw: bytes) -> list[str]:
-    """An unknown version byte: try the known envelope with each header size."""
+    """An unknown version byte: try the known envelope with each header size and each key."""
     lines = []
+    keys = qr_key_candidates(0) + qr_key_candidates(3)
     for header in (1, 2, 3):
         ct = raw[header:]
         if not ct or len(ct) % 16:
             lines.append(f"try header {header} bytes: ciphertext {len(ct)} bytes, not block aligned")
             continue
-        pt, label = _report_decrypt(ct, raw[0])
-        lines.append(f"try header {header} bytes: plaintext {_shape(pt)}; key {label}")
-        if _tlv(pt):
-            values: dict[int, list[str]] = {}
-            i = 0
-            while i + 3 <= len(pt) and pt[i + 1]:
-                idx, typ, ln = pt[i], pt[i + 1], pt[i + 2]
-                values.setdefault(idx, []).append(f"{typ}={_mask(pt[i + 3:i + 3 + ln])}")
-                i += 3 + ln
-            lines.append(f"try header {header} bytes: records (camera index: type=masked) " + "; ".join(
-                f"{idx}: " + " ".join(v) for idx, v in values.items()))
-        elif _is_text(pt):
-            lines.append(f"try header {header} bytes: masked {_mask(pt.rstrip(bytes(1)))}")
+        for k, iv, label in keys:
+            pt = _dec(ct, k, iv)
+            if pt is None:
+                continue
+            records = _walk_tlv(pt)
+            text = pt.rstrip(b"\x00")
+            if records:
+                values: dict[int, list[str]] = {}
+                for idx, typ, value in records:
+                    values.setdefault(idx, []).append(f"{typ}={_mask(value)}")
+                lines.append(f"try header {header} bytes, key {label}: records (camera index: type=masked) "
+                             + "; ".join(f"{idx}: " + " ".join(v) for idx, v in values.items()))
+            elif text and all(0x20 <= b <= 0x7E for b in text):
+                lines.append(f"try header {header} bytes, key {label}: masked {_mask(text)}")
+        if not any(line.startswith(f"try header {header} bytes, key") for line in lines):
+            lines.append(f"try header {header} bytes: no key gives TLV or ASCII")
     return lines
 
 
@@ -594,6 +663,9 @@ def qr_report_lines(text: str) -> list[str]:
             return lines + ["version: 0x05 (known: TLV records)"] + _v5_lines(raw)
         if raw[0] == 1:
             return lines + ["version: 0x01 (known: comma-separated)"] + _v1_lines(raw)
+        if raw[0] in (2, 3, 4):
+            return (lines + [f"version: 0x{raw[0]:02x} (expected comma-separated records; never seen from a camera)"]
+                    + _csv_lines(raw))
         return lines + [f"version: 0x{raw[0]:02x} (unknown)"] + _unknown_lines(raw)
     except Exception as err:                         # the report must never fail
         return lines + [f"report: crashed ({type(err).__name__})"]
@@ -605,12 +677,12 @@ def qr_report_lines(text: str) -> list[str]:
 # See ../docs/05-provisioning.md, "Other QR formats".
 def _v5_verdict(raw: bytes) -> tuple[str, str]:
     """Why a version-5 QR gave no usable camera: (verdict, detail)."""
-    pt, label = _report_decrypt(raw[3:], 5) if len(raw) >= 3 else (None, "none")
-    records = _tlv(pt) if pt is not None else None
-    if records:
+    found = _v5_records(raw)
+    if found:
+        records, label = found
         return ("v5-no-credentials",
-                f"decrypts with the {label} key and lists {len(records)} camera(s), but none has both a UID "
-                "and an AV password, so the credentials are not in this QR")
+                f"decrypts with the {label} key and lists {len(_group_tlv(records))} camera(s), but none has both "
+                "a UID and an AV password, so the credentials are not in this QR")
     return "v5-malformed", "version-5 header, but no known key decrypts the body to TLV records"
 
 

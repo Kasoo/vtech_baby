@@ -18,14 +18,14 @@
       },
       "pick_camera": {
         "title": "Choose a camera",
-        "description": "This pairing QR holds several cameras. Choose the one to add now. To add another, add the integration again with the same QR; cameras already set up aren’t offered.{report}",
+        "description": "Choose the camera to add now. To add another, add the integration again with the same QR; cameras already set up aren’t offered.{notice}{report}",
         "data": {
           "uid": "Camera"
         }
       },
       "manual": {
         "title": "Camera UID and password",
-        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see CREDENTIALS.md in the repository). The integration works out the security mode itself.",
+        "description": "The camera's 20-character UID and its AV password, for example as printed by the cloud credentials helper (see [CREDENTIALS.md]({credentials})). The integration works out the security mode itself.",
         "data": {
           "uid": "Camera UID",
           "av_password": "AV password"
@@ -86,7 +86,11 @@
     },
     "error": {
       "invalid_qr": "This isn’t a pairing QR this integration recognises. Paste the full text the QR reader shows.",
-      "unsupported_model": "The pairing QR marks this camera as a model it doesn’t support.",
+      "no_credentials": "This QR lists {total} camera(s), but carries no UID and password for {count} of them, so those can’t be added from it. We’ve seen pairing QRs like this, but don’t yet know why it happens. If your cameras are set up in a VTech account, the credentials may be in the account instead: for the **MyVTech Baby Pro** app, the cloud credentials helper prints each camera’s UID and password, to add with “Type the camera’s UID and password”; for the **MyVTech Baby Plus** app there is a helper too, but it can’t print the credentials yet. See [CREDENTIALS.md]({credentials}).",
+      "untested_format": "This is a version-{version} pairing QR. We know this format exists, and could decrypt this one, but we’ve never seen one from a real camera, so the integration can’t use it yet. Please [open an issue]({issues}) with the compatibility report below, and anything else you’re willing to share about your camera (its model, its parent unit, the app you use). [COMPATIBILITY.md]({compatibility}) explains what helps.",
+      "untested_format_unreadable": "This looks like a version-{version} pairing QR, a format we know exists but have never seen from a real camera, and none of the keys we know decrypts it. Please [open an issue]({issues}) with the compatibility report below, and anything else you’re willing to share about your camera (its model, its parent unit, the app you use). [COMPATIBILITY.md]({compatibility}) explains what helps.",
+      "skipped_no_credentials": "**Not offered: {cameras}.** The QR carries no UID and password for these, so they can’t be added from it. We’ve seen pairing QRs like this, but don’t yet know why it happens. [CREDENTIALS.md]({credentials}) describes other ways to get a camera’s credentials, including from a **MyVTech Baby Pro** or **MyVTech Baby Plus** account.",
+      "skipped_repeated_records": "**Not offered: {cameras}.** Their records in the QR are laid out in a way we haven’t seen (a field appears twice), so we can’t tell their credentials apart. Please [open an issue]({issues}) with the compatibility report below.",
       "invalid_uid": "A camera UID is 20 letters and digits.",
       "wrong_camera": "This QR code belongs to a different camera.",
       "invalid_auth": "The camera rejected these credentials. They change after a Wi-Fi change or a security key update: use the current pairing QR, or the current password.",

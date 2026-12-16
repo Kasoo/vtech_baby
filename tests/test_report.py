@@ -47,15 +47,16 @@ def test_v5_mixed_cameras_unsupported_and_unknown_type():
     t = text_of(make_qr_cameras(cams))
     assert "cameras in QR: 4" in t
     assert "password type 4 (plain) 8 alnum" in t
-    assert "flagged unsupported model (type 8, 1 binary)" in t
+    assert "model (type 8) 1 binary" in t
     assert "password missing; unknown types 6" in t
-    assert "decode: ok, 2 camera(s): enhanced, plain" in t
+    assert "decode: ok, 2 camera(s): enhanced, plain; skipped: camera 3 (no_credentials), " \
+           "camera 4 (no_credentials)" in t
     assert_no_secrets(t)
 
 
 def test_v5_without_a_password_fails_and_says_why():
     t = text_of(make_qr([(3, b"TESTUID0000000000001"), (9, b"Pw0rdXyz")]))
-    assert "unknown types 9" in t and "decode: failed (InvalidQr" in t
+    assert "unknown types 9" in t and "decode: no credentials (1 of 1 camera(s)" in t
     assert_no_secrets(t)
 
 
@@ -91,18 +92,16 @@ def test_unknown_version_tries_each_header():
     qr = base64.b64encode(bytes([0x07, 0, len(pt)]) + encrypt(pt)).decode()
     t = text_of(qr)
     assert "version: 0x07 (unknown)" in t
-    assert "try header 3 bytes: plaintext TLV records" in t
-    assert "try header 3 bytes: records (camera index: type=masked) 0: 3=AAAAAAA9999999999999" in t
+    assert "try header 3 bytes, key VT: records (camera index: type=masked) 0: 3=AAAAAAA9999999999999" in t
     assert "try header 1 bytes: ciphertext" in t
     assert_no_secrets(t)
 
 
 def test_unknown_version_with_csv_payload():
     pt = b"1,VTECH_5764_abcd,TESTUID0000000000001,Tok3nAB1"
-    qr = base64.b64encode(bytes([0x02, len(pt)]) + encrypt(pt)).decode()
+    qr = base64.b64encode(bytes([0x06, len(pt)]) + encrypt(pt)).decode()
     t = text_of(qr)
-    assert "try header 2 bytes: plaintext ASCII, 4 comma-separated fields" in t
-    assert "try header 2 bytes: masked 9,AAAAA_9999_aaaa,AAAAAAA9999999999999,Aaa9aAA9" in t
+    assert "try header 2 bytes, key VT: masked 9,AAAAA_9999_aaaa,AAAAAAA9999999999999,Aaa9aAA9" in t
     assert_no_secrets(t)
 
 
@@ -138,3 +137,39 @@ def test_render():
     text = report.render("integration 0.4.0; vtech-link 0.4.0", [["outcome: invalid_qr"], [], ["a: b"]])
     assert text == ("VTech compatibility report\nvalues masked: letters as A/a, digits as 9, binary as its length\n"
                     "integration 0.4.0; vtech-link 0.4.0\n\noutcome: invalid_qr\n\na: b")
+
+
+def test_v5_model_names_only():
+    """A QR that lists cameras by model name only: which key decrypted it, and that it carries no credentials."""
+    t = text_of(make_qr_cameras([(0, [(8, b"RM5766V2")]), (1, [(8, b"RM5766V2")])]))
+    assert "key: VT" in t and "cameras in QR: 2" in t
+    assert "camera 2: uid missing; password missing; model (type 8) 8 alnum" in t
+    assert "camera 1: masked 8=AA9999A9" in t
+    assert "decode: no credentials (2 of 2 camera(s) without a UID and password)" in t
+
+
+def test_v5_repeated_type_is_flagged():
+    spliced = (0, [(3, b"TESTUID0000000000002"), (4, b"Pl4inPwd")])
+    t = text_of(make_qr_cameras([V5_CAMERAS[0], spliced]))
+    assert "repeats types 3" in t and "decode: failed (InvalidQr" in t
+    assert_no_secrets(t)
+
+
+def test_lf_key_is_named():
+    from test_provision import encrypt_qr
+    pt = b"".join(bytes([0, t, len(v)]) + v for t, v in FIELDS)
+    t = text_of(encrypt_qr(bytes([5]) + struct.pack(">H", len(pt)), pt, provision.QR_AES_KEY_LF, provision.QR_AES_IV))
+    assert "key: LF" in t and "decode: ok, 1 camera(s): enhanced" in t
+    assert_no_secrets(t)
+
+
+def test_untested_version():
+    from test_provision import CSV_RECORD, encrypt_qr
+    t = text_of(encrypt_qr(bytes([3]) + struct.pack(">H", len(CSV_RECORD)), CSV_RECORD,
+                           provision.QR_V3_KEY, provision.QR_V3_IV))
+    assert "version: 0x03 (expected comma-separated records; never seen from a camera)" in t
+    assert "key: v3" in t and "records: 1, 5 fields each" in t
+    assert "record 1: masked AAAAA_9999_aaaa,AAAAAAA9999999999999,Aa9aAaaA,9999999999999999,999999999999" in t
+    assert "decode: version 3, not supported (decrypted with the v3 key, 1 record(s))" in t
+    for secret in (b"TESTUID0000000000004", b"Cr3dXyzW", b"VTECH_5766"):
+        assert secret.decode() not in t

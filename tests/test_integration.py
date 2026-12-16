@@ -17,6 +17,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.vtech_baby import manager as mgr
 from custom_components.vtech_baby.const import (
     CONF_ACCOUNT, CONF_AUTHKEY, CONF_AV_PASSWORD, CONF_MAC, CONF_PLAIN, CONF_QR, CONF_SDK_DIR, CONF_UID, DOMAIN,
+    COMPATIBILITY_URL, CREDENTIALS_URL, ISSUES_URL,
 )
 from custom_components.vtech_baby.vtech_lan import provision
 
@@ -299,9 +300,45 @@ async def test_pick_camera_shows_connect_errors(hass: HomeAssistant, fake):
     assert r["errors"] == {"base": "cannot_connect"}
 
 
-async def test_unsupported_model_qr(hass: HomeAssistant, fake):
-    r = await add(hass, make_qr_cameras([(0, [(3, UID.encode()), (5, b"Pw0rdXyz"), (8, b"\x01")])]))
-    failed(r, "user", "model it doesn’t support")
+async def test_model_name_with_credentials_adds(hass: HomeAssistant, fake):
+    r = await add(hass, make_qr_cameras([(0, [(3, UID.encode()), (5, b"Pw0rdXyz"), (8, b"RM5754HD")])]))
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    await unload(hass, r["result"])
+
+
+QR_MODELS_ONLY = make_qr_cameras([(0, [(8, b"RM5766V2")]), (1, [(8, b"RM5766V2")])])
+
+
+async def test_qr_without_credentials_points_at_the_cloud_helpers(hass: HomeAssistant, fake):
+    r = await add(hass, QR_MODELS_ONLY)
+    shown = failed(r, "user", "lists 2 camera(s), but carries no UID and password for 2 of them",
+                   "**MyVTech Baby Pro**", "**MyVTech Baby Plus**", CREDENTIALS_URL, "Compatibility report")
+    assert "{" not in shown.split("Compatibility report")[0]
+
+
+async def test_qr_with_a_camera_without_credentials_offers_the_rest(hass: HomeAssistant, fake):
+    qr = make_qr_cameras([(0, [(2, b"VTECH_5754_test"), (3, UID.encode()), (5, b"Pw0rdXyz")]),
+                          (1, [(8, b"RM5766V2")])])
+    r = await add(hass, qr)
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "pick_camera"
+    notice = r["description_placeholders"]["notice"]
+    assert "**Not offered: RM5766V2 (camera 2).**" in notice and CREDENTIALS_URL in notice
+    assert "Compatibility report" in r["description_placeholders"]["report"]
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_UID: UID})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    # The same QR again: the camera with credentials is set up, the other can't be added.
+    r2 = await add(hass, qr)
+    failed(r2, "user", "carries no UID and password for 1 of them")
+    await unload(hass, r["result"])
+
+
+async def test_untested_qr_version_asks_for_a_report(hass: HomeAssistant, fake):
+    from test_provision import CSV_RECORD, encrypt_qr
+    qr = encrypt_qr(bytes([3, 0, len(CSV_RECORD)]), CSV_RECORD, provision.QR_V3_KEY, provision.QR_V3_IV)
+    failed(await add(hass, qr), "user", "version-3 pairing QR", "could decrypt", ISSUES_URL, COMPATIBILITY_URL,
+           "Compatibility report")
 
 
 async def test_reauth_matches_the_camera_in_a_qr_with_several(hass: HomeAssistant, fake):

@@ -75,7 +75,7 @@ def test_v5_no_known_key():
     qr = base64.b64encode(b"\x05\x00\x20" + bytes(range(1, 33))).decode()
     info = kit.inspect_qr(qr)
     assert info["verdict"] == "v5-malformed"
-    assert "key: none of the known keys gives TLV records or text" in info["report"]
+    assert "key: none of VT, LF gives TLV records" in info["report"]
 
 
 def test_unprovisionable_output_holds_no_values():

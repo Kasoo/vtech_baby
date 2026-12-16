@@ -43,6 +43,12 @@ and the known issues.
   cameras that aren't configured yet and offers a picker when more than one is left; the same QR adds
   the next. Cameras are matched by UID, never by the QR's camera index, and reauth takes the record with
   the entry's UID.
+- **A QR is read as far as it goes, and says what it couldn't use** (2026-12). Both device-type keys (VT, LF)
+  are tried, and the version-3 key for a version-3 QR. A camera the QR lists without a UID and password is
+  named in the picker (or the error, if none has them), with a pointer to the cloud helpers; a type repeated
+  under one camera index is not merged. Versions 2-4, known only from the app's decoder, are recognised and
+  reported but not provisioned until one is seen from a camera. Type 8 is the model name, not a reason to
+  skip a camera.
 - **Credentials from a QR or typed** (2026-11). Setup, reauth and reconfigure each offer the pairing QR
   or a typed UID and AV password. Typed credentials are tried as an enhanced camera and fall back to plain
   on `-69`, so the user never chooses a mode. The cloud route stays outside the integration, as a helper
