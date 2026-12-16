@@ -56,7 +56,7 @@ camera on the target network, plain mode, AV password K
 - **Physical camera, in pairing mode, or with the factory default password.** The pairing gesture is
   outside the wire protocol. On the RM5754HD it is: hold the pair button while powering the camera on,
   until it beeps and says "Ready to start pairing"; the status light then blinks green and orange
-  alternately, fast. The gesture works on a provisioned camera, plain or enhanced, as well as a fresh
+  alternately, fast. Holding the button on a camera that is already running also starts pairing mode. The gesture works on a provisioned camera, plain or enhanced, as well as a fresh
   one, and it is the only way into pairing mode: **a client cannot drive a camera into pairing mode over
   the wire**, a camera whose stored password is the factory default does not enter it by itself, and a
   camera that loses its Wi-Fi network does not enter it either (its SoftAP stays up, but the login and
@@ -81,11 +81,10 @@ camera on the target network, plain mode, AV password K
   There is no lockout after refused logins or refused authKeys, in or out of pairing mode; the only
   limit is the camera's session capacity.
 
-  In pairing mode the camera stays on its configured network alongside the SoftAP. Because the gesture
-  is made at power-on, it rejoins that network as after any power-on, which can take a while
-  (`90-ha-runtime.md` §4), so part of the 180 seconds may pass before a client on the home LAN can
-  reach it. A client on the home LAN should try there first and fall back to the SoftAP. The camera
-  leaves its configured network only on SETWIFI (§4.4).
+  In pairing mode the SoftAP is the reliable way to the camera. It often stays off its configured
+  network for the whole 180 seconds and rejoins only when pairing mode ends, whether the gesture was
+  made at power-on or with the camera running. It has also been reachable there during pairing mode;
+  what decides this is unknown. A client may try the home LAN, but must be able to use the SoftAP.
 
   **The SoftAP is not only for pairing.** A provisioned camera keeps its SoftAP up alongside its
   connection to the configured network, on the same channel (it follows that network's channel). A

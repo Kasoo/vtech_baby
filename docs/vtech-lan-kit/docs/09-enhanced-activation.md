@@ -215,7 +215,8 @@ current one and a backup (the one before). On each connect it tries the authKey 
 (new, current, backup), then the one derived from the factory default password. Result 6 (`-69`) makes it
 retry keyless, with the same passwords in the same order at the AV login. A login never changes the stored
 passwords. A handset whose stored passwords no longer include the camera's `K` is refused with result 5
-every time and never connects; it keeps searching.
+every time and never connects. It keeps searching, but can also hang, sending nothing, until it reboots
+itself or is powered off (holding the power button much longer than usual).
 
 **A handset sets the camera's password on its own.** When its login succeeds by the backup or the factory
 default password, or while it holds a pending new password, the handset sends `0x332` right after logging
@@ -231,11 +232,15 @@ the handset's current password. Two cases matter:
   connect, outside pairing mode. The camera then takes the handset's password and keeps its mode, and every
   other client needs the new password.
 
+It can only do so if it can reach the camera: a camera in pairing mode is often off its configured network
+(`07-wifi-pairing.md` §2), and a handset on that network then does not end pairing mode.
+
 So keep handsets switched off while a camera is in pairing mode, unless the handset is meant to end it.
 `0x342` is not part of a connect: the handset sends its network settings only after it has itself joined a
 new network, or from its menus.
 
-**Recovering a handset that holds none of the camera's password.** Set the camera's password to the factory
+**Recovering a handset that holds none of the camera's password.** Power-cycle the handset once the camera
+is on the factory default: a running handset may not try it. Set the camera's password to the factory
 default with `0x332` (`oldpasswd` = `K`) over a session that knows `K`. An enhanced camera stays enhanced
 and re-derives its authKey from the default, which the handset tries, so it connects, and then sends `0x332`
 with its pending or current password (above). It may also send its network settings with `0x342`, after

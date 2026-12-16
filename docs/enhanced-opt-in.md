@@ -175,28 +175,19 @@ switch: it wants our key or another one, and it drops its sessions just after re
 
 ## Open points
 
-- **Recovery isn't in Home Assistant.** Both routes in "The recovery procedure" have been run on a real
-  camera, with the kit's tools. Plan: `enhanced-recovery-plan.md`.
-- **Pairing mode looks like changed credentials.** A camera in pairing mode answers result 6 and refuses
-  the stored password, so the connect falls back to plain, is refused, and starts reauth, though nothing
-  has changed and the camera goes back to normal when pairing mode ends. Known issue in
-  `design-notes.md`; the fix is part of the plan.
-- **A round trip to plain and back stranded the handset once** (2026-12-07): it froze while the camera was
-  plain, and later held none of the camera's password. The handset's firmware gives no way for a login to
-  lose a password (kit 09 §7), so how it got there is not reconstructed; repeated handset "Reset Settings"
-  that day are the likeliest part of it. Live tests B and D cover a round trip with the handset off and on.
+Live results: `enhanced-live-test.md`.
+
+- **Recovery isn't in Home Assistant.** The `vtech-link` tools do it (`recover`, `bridge`, both run live); the
+  user guide (`RECOVERY.md`) is still to write. Route P needs the camera's SoftAP: the camera is often off the
+  home network in pairing mode.
+- **Pairing mode handling is not seen live.** Home Assistant started no reauth, but never reached the camera
+  while it was in pairing mode.
+- **A round trip to plain and back stranded the handset once** (2026-12-07), cause not reconstructed. It did
+  not recur in the round trips of 2026-12-16. A stranded handset made on purpose was rescued with `bridge`.
 - **A handset connected over the camera's SoftAP may not count.** The Parent unit sensor read off while
   a handset showed live view in peer-to-peer mode, and on once it was back on the home network. Seen
   once. If `0x75a` ignores SoftAP sessions, the five-minute check reports a working peer-to-peer handset
   as gone, and the `parent_not_reconnected` text should say so.
-- **The five-minute handset check hasn't been run live.** The live test switched with "no handset", the
-  handset being down at the time.
 - **No-handset owners can switch.** Their lockout would need the camera to derive its key from a password
   other than the one Home Assistant just logged in with, so the risk is small. Their way back is recovery
   route 1.
-- **`0x75a` = 1 is taken to mean the handset holds a live session**, and so the current password.
-- **A handset session that survives the switch.** If it does, `0x75a` never drops, and the five-minute
-  check passes without showing that the handset can connect afresh. A 4.2.1.2 handset was shown to
-  connect afresh after a power cycle, so this matters only for older handsets.
-- **Stale stored passwords can't reach the switch.** `0x7ef` goes out only on the manager's live plain
-  session, which logged in with the stored password.

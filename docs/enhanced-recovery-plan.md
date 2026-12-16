@@ -58,8 +58,8 @@ The aim is that no scenario leaves an owner locked out of their own camera.
   take it off the home Wi-Fi. A handset that is connected holds the camera's password (it sends its own
   password on any login it makes other than with its current one), so the switch with the handset connected
   keeps it in step; B is for a handset whose camera was given a password by someone else.
-- **Route H may make P unnecessary for owners with a handset.** If live test D1 confirms that a handset left on
-  during pairing mode returns the camera to plain with its password, the guide can offer that first.
+- **Route H is not usable (live, 2026-12-16).** The camera was off the home network for the whole pairing
+  window, so the handset left on could not end it. The guide must not offer it.
 - **Route X is untested.** If the reset gesture keeps the password and the network, it is a way out with no
   tool at all, at the cost of the camera's settings and recordings.
 
@@ -76,7 +76,8 @@ The aim is that no scenario leaves an owner locked out of their own camera.
 
 **Built** (2026-12-08), as below except the Connection sensor attribute: the session raises `PairingMode`,
 the manager retries every 15 s and starts reauth after five minutes, and the config flow names pairing
-mode. `design-notes.md`, "Known issues", describes it. Not yet seen live.
+mode. `design-notes.md`, "Known issues", describes it. Still not seen live: in the runs of 2026-12-16 Home
+Assistant never reached the camera while it was in pairing mode (it lost it and reconnected, with no reauth).
 
 A camera in pairing mode answers result 6 to an authKey connect and accepts only `admin` / factory
 default. The manager falls back to plain, the login is refused, and reauth starts at once
@@ -115,12 +116,10 @@ Shown while the entry is enhanced, beside the credential options.
 Locked out (`enhanced_failed`): the same steps fix it, since pairing mode ignores the old password.
 The issue's fix flow can run them, with `new` = the entry's password.
 
-**Reachability, still to time live:** the camera stays on its home network in pairing mode (kit 07 §2),
-but the gesture is made at power-on, so it is reachable only once it has rejoined, some way into the 180
-seconds. (One live run didn't find it on the LAN during pairing mode; the rejoin time may explain it.)
-Before building Part 2, make the gesture a few times and time when the NAS first reaches the camera: if
-that leaves too little of the 180 seconds, this route needs a client on the camera's SoftAP, a kit tool
-(Part 4).
+**Reachability (live, 2026-12-16): Part 2 over the LAN is not viable.** In two gestures, one with the camera
+running and one at power-on, it joined no access point until pairing mode ended, while its SoftAP showed pairing
+mode. It was reached over the LAN in pairing mode once (2026-12-07). Route P needs a client on the SoftAP, the
+kit tool (Part 4).
 
 ## Part 3: Reconfigure → "Reconnect the parent handset"
 

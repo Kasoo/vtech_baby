@@ -35,13 +35,13 @@ off from before each gesture until the camera has left pairing mode, except in D
   integration came from HACS, reinstall it through HACS after the test.
 - Laptop: `uv venv -p python3 ~/vtl && uv pip install -p ~/vtl <glibc wheel>`, before leaving the home
   network (D2 has no internet).
-- In each shell that runs the tool: `export VTECH_PWD=<K>` (or let it ask), and `UID=<the camera's UID>`.
+- In each shell that runs the tool: `export VTECH_PWD=<K>` (or let it ask), and `CAM=<the camera's UID>` (`UID` is read-only in bash).
 - Keep a tail of the Home Assistant log for each window, and note the wall-clock time of each gesture.
 
 **1. Baseline.**
 - `vtech-link search` (NAS container): lists the camera's UID and address. **First live run** of the
   UID-less search; if it finds nothing, the rest still works (the connects search by UID).
-- `vtech-link probe $UID`: "enhanced, password accepted".
+- `vtech-link probe $CAM`: "enhanced, password accepted".
 - Home Assistant: entities live, Security mode sensor `enhanced`, Parent unit sensor on, no vtech_baby issue
   in Repairs, Reconfigure shows no switch option. The handset shows live view.
 
@@ -49,7 +49,7 @@ off from before each gesture until the camera has left pairing mode, except in D
 
 **2. Switch the handset off.** It stays off until step 6.
 
-**3. Gesture, watched.** On the NAS: `vtech-link probe $UID --watch --wait 300`. Then the pairing gesture
+**3. Gesture, watched.** On the NAS: `vtech-link probe $CAM --watch --wait 300`. Then the pairing gesture
 (hold the pair button while powering the camera on, until "Ready to start pairing"; the light blinks green
 and orange). The watch prints each change with its time: enhanced → unreachable → pairing mode →
 enhanced. It only logs in, which changes nothing.
@@ -64,11 +64,11 @@ Otherwise step 5 runs from the laptop on the SoftAP (as D2).
 
 ## B. Back to plain with `recover`, handset still off
 
-**5. `vtech-link recover $UID`** on the NAS (or as D2). It reports the camera enhanced, says to make the
+**5. `vtech-link recover $CAM`** on the NAS (or as D2). It reports the camera enhanced, says to make the
 gesture, waits for pairing mode, sends SETPASSWORD with `K`, and checks a keyless login with `K`.
 
 - **Pass:** it ends "Done: the camera is plain". Home Assistant reconnects plain with no reauth, the
-  Repairs offer appears, and the Security mode sensor reads `plain`. `vtech-link probe $UID`: "plain,
+  Repairs offer appears, and the Security mode sensor reads `plain`. `vtech-link probe $CAM`: "plain,
   password accepted".
 
 **6. Switch the handset on.** Expected from its firmware: it logs in plain with its current password (`K`)
@@ -76,7 +76,7 @@ and sends nothing.
 
 - **Pass:** it connects and shows live view, and keeps it for ten minutes with no freeze. The Parent unit
   sensor reads on. `probe` still says plain with `K`.
-- **Fail (not connecting):** it holds none of `K`; recover it with `vtech-link bridge $UID` (D3's step) and
+- **Fail (not connecting):** it holds none of `K`; recover it with `vtech-link bridge $CAM` (D3's step) and
   record it. If it connects but the camera's password changes (`probe`: "plain, password refused"), it held
   a pending password: give Home Assistant its QR code (route Q).
 
@@ -109,7 +109,7 @@ pairing mode early, plain with `K`.
 **D2. `recover` over the camera's SoftAP** (the release test "tool over the SoftAP"; handset off). On the
 laptop: find the camera's network (`nmcli -f SSID,BSSID,CHAN dev wifi list | grep VTECH`), get its key
 with `~/vtl/bin/vtech-link softap-key <BSSID>`, join it, then `vtech-link search --ip 192.168.71.1` and
-`vtech-link recover $UID --ip 192.168.71.1`. Pass as step 5. Rejoin the home network; handset on; switch
+`vtech-link recover $CAM --ip 192.168.71.1`. Pass as step 5. Rejoin the home network; handset on; switch
 back to enhanced from Repairs.
 
 **D3. `bridge`** (optional; it ends with the handset's password in Home Assistant through its QR). Make a
@@ -118,7 +118,7 @@ stranded handset on purpose:
    {old = `K`, new = `K2`} (`VTECH_IOCTRL_HEX`), then give Home Assistant `K2` (Reconfigure, typed).
 2. Handset on: it holds `K` and older ones, so it gets "wrong key" and never connects. `probe` with `K2`
    still says enhanced, accepted.
-3. `VTECH_PWD=K2 vtech-link bridge $UID`, handset near the camera. Expected: the handset logs in by the
+3. `VTECH_PWD=K2 vtech-link bridge $CAM`, handset near the camera. Expected: the handset logs in by the
    factory default and sends its current password, `K`; the tool reports the takeover.
 4. Home Assistant then asks for credentials: the handset's QR code (or `K`, typed). If the camera leaves
    the home Wi-Fi, "Configure Wi-Fi" on the handset.
@@ -140,7 +140,7 @@ stranded handset on purpose:
 - **`recover` misses the window:** pairing mode ends with no change; run it again and make the gesture again.
 - **A `bridge` stopped before it put the password back** (the dev CLI stopped mid-wait, a `kill -9`, or the
   camera unreachable; the Python command restores on Ctrl-C, SIGTERM and SIGHUP): `probe` then says
-  "enhanced, on the factory default password"; run `vtech-link bridge $UID --restore` once it answers.
+  "enhanced, on the factory default password"; run `vtech-link bridge $CAM --restore` once it answers.
 
 ## Results
 
@@ -203,3 +203,44 @@ handset check.
   handset and HA both connected.
 - **Raw captures** of the handset and the camera's SoftAP from this run (including the decryptable one
   behind the authKey finding) are kept with the owner's research notes, outside this repo.
+
+### Run of 2026-12-16
+
+Integration from `f328724` on the NAS with the released `vtech-link` 0.4.0 in HA; the tool from the new wheel,
+run from a desktop on the camera's LAN.
+
+- **Step 1: pass.** `search` found the camera from the HA container and the desktop; `probe`: enhanced,
+  password accepted. No Repairs issue, Reconfigure offers only QR or typed password.
+- **Steps 3–4: HA passes, pairing mode not reachable over the LAN.** Two gestures (button held with the camera
+  running; button held at power-on). Both times the camera was on neither the router nor the second access point
+  until pairing mode ended. The second time a watch over its SoftAP showed pairing mode for about 180 s. HA
+  lost the camera, reconnected by itself after the window and started no reauth. HA never saw pairing mode, so
+  its handling of it is still not seen live. Step 5 runs over the SoftAP (as D2).
+- **Found:** the Reconfigure title shows a formatting error (missing `name`), logged again every few seconds
+  while the dialog is open; `probe --watch` prints "unexpected answer: link closed: RemoteClose" at the moment
+  pairing mode ends.
+- **Step 5: pass.** `recover` over the SoftAP saw pairing mode and set the password; HA reconnected plain with no
+  reauth and raised the Repairs offer. First live run of `recover`.
+- **Step 6: pass.** The handset connected to the plain camera about 25 s after booting and streamed for ten
+  minutes; the password was unchanged.
+- **Steps 7-9: pass.** Switched from Repairs with the handset streaming. The handset showed "establishing a secure
+  connection" for about a minute, then recovered by itself. No "handset hasn't reconnected" issue.
+- **Step 10: pass, with a network delay.** After a power cycle the handset searched for about five minutes with no
+  reply. Cause, reproduced: it moved from the second access point to the router while that access point, which
+  the camera was on, still held its station entry, so the camera's replies went to the dead link. Removing the
+  entry connected it within a second. Its searches carried the right UID and the current key. Not a camera,
+  handset or integration fault.
+- **D1: fail (route H not usable).** Gesture with the camera running and the handset on and streaming. The stream
+  hung at once and the handset tried to reconnect; the camera was off the home network, in pairing mode on its
+  SoftAP only, for the full 180 s, then came back enhanced with the same password. The handset and HA
+  reconnected by themselves.
+- **D3: pass, after a handset reboot.** With the handset off, the camera's password was changed to a throwaway one
+  (dev CLI, `0x332`). The handset then tried its current, one older and the factory default key, never the new
+  one, hung without searching, and rebooted by itself after a few minutes to the same effect. `bridge` set the
+  factory default; the running handset did not try it (its login polls read "Silent"). A forced power cycle
+  (button held about 30 s) let it take over within about a minute. It sent its current password, so the camera
+  ended on the original one, enhanced, on the same Wi-Fi.
+- **Plain mode (open since 0.4.0): pass.** Live view (video and audio, reopened, no noticeable delay) and
+  talk-back (hold-to-talk and `tts.speak`) on the plain camera. Talk-back starts 1-2 s late and can lose the end.
+- **Switch from Repairs with the handset streaming, and from Reconfigure: pass**, the handset reconnecting by
+  itself each time. The success message now tells the owner to give it time.
