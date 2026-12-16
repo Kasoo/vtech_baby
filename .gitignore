@@ -17,3 +17,5 @@ vtech-link/prototypes/*/.cargo-home/
 # Local working notes, never committed
 /TODO.md
 /RELEASE_TODO.md
+# Triage notes for GitHub issues (may quote reporters' logs), never committed
+/triage/

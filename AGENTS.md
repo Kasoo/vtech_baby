@@ -160,6 +160,8 @@ spec only once it is actually characterised from a real example.
 - Keep `README.md` short: what it does, what you need, how to install it and add a camera.
 - Outstanding work goes in `TODO.md` and `RELEASE_TODO.md`, local files that are gitignored and never
   committed; open protocol questions and known issues go in `docs/design-notes.md`.
+- Triage of GitHub issues goes in `triage/` (gitignored, never committed): one file per issue, indexed in
+  `triage/README.md`.
 - **GitLab is the primary repo** (remote `gitlab`). It push-mirrors to GitHub (remote `github`), which
   exists only for HACS. Push to GitLab only; a direct push to GitHub diverges from the mirror.
 - `vtech-link/py/LICENSE` is a copy of the root `LICENSE`, because `release.sh` builds from the `vtech-link/`
