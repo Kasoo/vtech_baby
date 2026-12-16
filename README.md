@@ -23,10 +23,26 @@ You get one device per camera with:
 
 ## Known supported devices
 
-| Model | Status |
+| Model | Status | Details |
+|---|---|---|
+| RM5754HD | Designed for | The integration is developed and tested on it |
+| RM5764HD | Reported working | [#2](https://github.com/Kasoo/vtech_baby/issues/2) |
+| RM5764V2 | Reported working | [#7](https://github.com/Kasoo/vtech_baby/pull/7) |
+| RM7764-2HD | Partly working | [#9](https://github.com/Kasoo/vtech_baby/issues/9) |
+| RM7766 | Reported pairing | [#3](https://github.com/Kasoo/vtech_baby/issues/3) |
+
+### Not confirmed yet
+
+Models someone has tried, where we don't know yet whether they work.
+
+| Model | Details |
 |---|---|
-| RM5754HD | **Designed for**: the integration is developed and tested on it. |
-| RM5764V2 | **Reported working** by a user, including pan and tilt. |
+| RM5766V2 | [#8](https://github.com/Kasoo/vtech_baby/issues/8) |
+| VM901C | [#4](https://github.com/Kasoo/vtech_baby/issues/4) |
+
+**Tell us how your camera gets on**, whether it works or not. If your model isn't listed, or doesn't work as
+listed, [open an issue](https://github.com/Kasoo/vtech_baby/issues/new). If it just works, a pull request
+adding it to the table above is welcome.
 
 **NOTE: Only the RM5754HD has been tested by the author.** VTech sells many baby monitors. Although most
 are likely built on the same platform, other models are likely to require different communication opcodes
@@ -35,7 +51,7 @@ or encryption secrets, and may not work at all, or only partly.
 When you add a camera, the integration detects its model, and warns you if it's an untested model
 before you choose whether to add it anyway.
 
-If you try another model, please report how it went. [`COMPATIBILITY.md`](COMPATIBILITY.md) walks through
+[`COMPATIBILITY.md`](COMPATIBILITY.md) walks through
 checking a different model against your own camera — classifying its pairing QR, and probing whether it
 connects — and what to include in a report. Both pairing-QR formats seen so far are supported: the
 RM5754HD's, and the shorter one some other models (such as the RM5764HD) show.

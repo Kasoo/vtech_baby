@@ -6,6 +6,9 @@ pairing-QR format, or control opcodes this integration doesn't send. This page h
 far your model gets — using only your own camera and its pairing QR. You don't need a VTech account for
 the checks here, and nothing here inspects the VTech app.
 
+> Models reported so far, and how they got on, are listed in the README,
+> ["Known supported devices"](README.md#known-supported-devices).
+
 > **Status — version-1 QRs (e.g. RM5764HD / RM7766).** Some models emit a version-1 pairing QR. Its
 > 8-character field is the AV password of a **plain-mode** camera, which connects with no authKey, so the
 > QR provisions it directly. The integration supports this from version 0.4.0. A camera listed in a
