@@ -420,8 +420,8 @@ fn ioctrl(link: &Link, args: &[String]) -> Result<(), String> {
                     format!(": {}", hex(&r))
                 }
             );
-            if let Some(b) = r.get(..4) {
-                println!("  int32@0 = {}", i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            if let Some(b) = r.first_chunk::<4>() {
+                println!("  int32@0 = {}", i32::from_le_bytes(*b));
             }
         }
         None => {
