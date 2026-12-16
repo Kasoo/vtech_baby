@@ -756,6 +756,60 @@ async def test_night_light(hass: HomeAssistant, fake):
     await unload(hass, entry)
 
 
+async def test_colour_night_light(hass: HomeAssistant, fake):
+    """A camera whose DEVINFO reports a colour night-light gets an RGB light on 0x7d4."""
+    cam = fake.camera
+    cam.model, cam.trailer, cam.rgb = b"RM5766", bytes.fromhex("0001a6fa8100e700"), [0, 0, 0, 0]
+    cam.silent.add(0x7A0)                                                # no preset light
+    entry = await setup_entry(hass)
+    eid = f"light.{P}_night_light"
+    st = hass.states.get(eid)
+    assert st.attributes["supported_color_modes"] == ["rgb"] and st.state == "off"
+    await call(hass, "light", "turn_on", eid)                            # first on: white
+    assert cam.rgb == [1, 255, 255, 255] and hass.states.get(eid).state == "on"
+    await call(hass, "light", "turn_on", eid, rgb_color=(255, 0, 128))
+    st = hass.states.get(eid)
+    assert cam.rgb == [1, 255, 0, 128] and tuple(st.attributes["rgb_color"]) == (255, 0, 128)
+    assert st.attributes["brightness"] == 255
+    await call(hass, "light", "turn_off", eid)
+    assert cam.rgb[0] == 0 and hass.states.get(eid).state == "off"
+    await call(hass, "light", "turn_on", eid)                            # restores the last colour
+    assert cam.rgb == [1, 255, 0, 128]
+    assert cam.night_light == 0                                          # 0x7a2 never sent
+    await unload(hass, entry)
+
+
+async def test_no_night_light(hass: HomeAssistant, fake):
+    """A camera that reports no colour light and doesn't answer 0x7a0 gets no light, and isn't asked again."""
+    cam = fake.camera
+    cam.model, cam.trailer = b"RM5764", PAN_TILT
+    cam.silent.add(0x7A0)
+    from homeassistant.helpers import entity_registry as er
+    reg = er.async_get(hass)
+    old = reg.async_get_or_create("light", DOMAIN, f"{UID}_night_light")    # from an earlier version
+    entry = await setup_entry(hass)
+    assert hass.states.get(f"light.{P}_night_light") is None and reg.async_get(old.entity_id) is None
+    assert entry.runtime_data.night_light_kind == "none"
+    assert entry.runtime_data._unread_reread is None                     # the timed-out GET isn't retried
+    cam.received.clear()
+    await entry.runtime_data.async_refresh()                             # a full re-read
+    assert 0x733 in cam.received and 0x7A0 not in cam.received
+    await unload(hass, entry)
+
+
+async def test_wifi_diagnostics(hass: HomeAssistant, fake):
+    """Wi-Fi signal and internet access: read at connect, then polled every WIFI_POLL_S."""
+    from custom_components.vtech_baby import manager as mgr_mod
+    with patch.object(mgr_mod, "WIFI_POLL_S", 0.05):
+        entry = await setup_entry(hass)
+        assert hass.states.get(f"sensor.{P}_wi_fi_signal").state == "71"
+        assert hass.states.get(f"binary_sensor.{P}_internet_access").state == "on"
+        fake.camera.wifi = [40, 1, 0, 0, 7, 0, 3]                        # the WAN went away
+        await wait_until(lambda: hass.states.get(f"binary_sensor.{P}_internet_access").state == "off")
+        assert hass.states.get(f"sensor.{P}_wi_fi_signal").state == "40"
+        await unload(hass, entry)
+
+
 async def test_old_night_light_select_removed(hass: HomeAssistant):
     from homeassistant.helpers import entity_registry as er
     reg = er.async_get(hass)
@@ -1189,8 +1243,8 @@ async def test_repeated_unanswered_password_checks_on_reconnect_start_reauth(has
 async def test_session_lost_during_the_first_read_is_a_failed_connect(hass: HomeAssistant, fake):
     real = mgr._connect_and_read
 
-    def lost_after_read(session, previous):
-        out = real(session, previous)
+    def lost_after_read(session, previous, kind=None):
+        out = real(session, previous, kind)
         fake.kill()
         while session.connected:
             time.sleep(0.01)
@@ -1308,14 +1362,14 @@ async def test_plain_camera_is_offered_enhanced_security(hass: HomeAssistant, fa
     await unload(hass, entry)
 
 
-async def test_no_offer_for_an_enhanced_camera_or_old_firmware(hass: HomeAssistant, fake):
+async def test_no_offer_for_an_enhanced_camera_or_firmware_without_it(hass: HomeAssistant, fake):
     entry = await setup_entry(hass)
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
     r = await entry.start_reconfigure_flow(hass)
     assert r["menu_options"] == ["update_qr", "update_manual"]
     await unload(hass, entry)
     await hass.config_entries.async_remove(entry.entry_id)
-    fake.camera.firmware = bytes([8, 5, 2, 4])                     # 4.2.5.8
+    fake.camera.trailer = bytes.fromhex("0001b6f08000c800")      # firmware without enhanced security
     entry = await plain_entry(hass, fake)
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
     await unload(hass, entry)
@@ -1476,8 +1530,17 @@ async def test_removing_the_entry_drops_its_issues(hass: HomeAssistant, fake):
     assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
 
 
-async def test_old_firmware_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):
-    fake.camera.firmware = bytes([8, 5, 2, 4])                     # 4.2.5.8
+async def test_firmware_without_enhanced_security_is_not_offered_the_switch(hass: HomeAssistant, fake):
+    fake.camera.trailer = bytes.fromhex("0001b6f08000c800")
+    entry = await plain_entry(hass, fake)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
+    r = await entry.start_reconfigure_flow(hass)
+    assert r["menu_options"] == ["update_qr", "update_manual"]          # not offered
+    await unload(hass, entry)
+
+
+async def test_an_untested_model_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):
+    fake.camera.model = b"RM5766"
     entry = await plain_entry(hass, fake)
     r = await entry.start_reconfigure_flow(hass)
     r = await configure(hass, r, {"next_step_id": "enhanced"})
@@ -1695,12 +1758,14 @@ async def test_pairing_mode_is_logged_once_per_episode(hass: HomeAssistant, fake
 
 
 # ── Pan and tilt (button.py) ──────────────────────────────────────────────────
-MOVE_BUTTONS = {"pan_left": 3, "pan_right": 6, "tilt_up": 1, "tilt_down": 2}
+MOVE_BUTTONS = {"pan_left": 0x3C, "pan_right": 0x3D, "tilt_up": 0x3E, "tilt_down": 0x3F}
+PAN_TILT = bytes.fromhex("0001a6f88100c900")              # DEVINFO @48..55 of a pan-tilt camera
 
 
 async def test_movement_buttons_move_one_step_then_stop(hass: HomeAssistant, fake):
     from custom_components.vtech_baby import button
-    fake.camera.model = b"RM5764V2"
+    fake.camera.model, fake.camera.trailer = b"RM5764V2", PAN_TILT
+    fake.camera.silent.add(0x7A0)                                    # no night-light
     entry = await setup_entry(hass)
     with patch.object(button, "MOVE_STEP_S", 0.01):
         for key, control in MOVE_BUTTONS.items():
@@ -1722,10 +1787,17 @@ async def test_movement_buttons_are_disabled_on_a_model_not_known_to_move(hass: 
     await unload(hass, entry)
 
 
-@pytest.mark.parametrize(("model", "moves"), [
-    ("RM5764", True), ("RM5764V2", True), (" rm5764hd ", True),
-    ("RM5754", False), ("RM576", False), ("", False), (None, False),
+@pytest.mark.parametrize(("model", "trailer", "moves"), [
+    ("RM5754", "0001a6f88100c900", True),         # DEVINFO says pan-tilt, whatever the model
+    ("RM5764", "0001b6f08100c800", False),        # DEVINFO says fixed
+    ("RM5756", "0001a6f28100ef00", False),
+    # Firmware whose DEVINFO doesn't say: by model.
+    ("RM5764", "0001a6100000c900", True), ("RM5764V2", "", True), (" rm5764hd ", "", True),
+    ("RM5766", "0001b6640000e700", True), ("RM5754", "", False), ("RM576", "", False), ("", "", False),
 ])
-def test_movement_models_match_the_rm5764_family(model, moves):
+def test_movement_follows_devinfo_then_the_model(model, trailer, moves):
     from custom_components.vtech_baby import button
-    assert button.moves(model) is moves
+    from custom_components.vtech_baby.vtech_lan import ops
+    r = model.encode().ljust(16, b"\0") + bytes(16) + bytes(16) + bytes.fromhex(trailer)
+    assert button.moves(ops.dec_devinfo(r)) is moves
+    assert button.moves(None) is False

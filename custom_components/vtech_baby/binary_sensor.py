@@ -32,6 +32,9 @@ STATE_SENSORS = (
                            is_on=lambda s: s.night_active),
     VtechBinaryDescription(key="parent_unit", device_class=BinarySensorDeviceClass.CONNECTIVITY,
                            entity_category=EntityCategory.DIAGNOSTIC, is_on=lambda s: s.parent_active),
+    VtechBinaryDescription(key="internet", device_class=BinarySensorDeviceClass.CONNECTIVITY,
+                           entity_category=EntityCategory.DIAGNOSTIC,
+                           is_on=lambda s: s.wifi.internet if s.wifi else None),
 )
 ALERT_SENSORS = (
     (BinarySensorEntityDescription(key="motion", device_class=BinarySensorDeviceClass.MOTION), ops.EventCode.MOTION),

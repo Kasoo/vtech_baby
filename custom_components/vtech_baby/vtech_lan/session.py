@@ -250,6 +250,10 @@ class SessionBase:
     def get_night_light(self) -> ops.NightLight | int:
         return _enum(ops.NightLight, self.request(ops.GET_NIGHT_LIGHT))
 
+    def get_night_light_rgb(self) -> tuple[int, int, int]:
+        """Colour night-light: its colour, (0, 0, 0) when off."""
+        return self.request(ops.GET_NIGHT_LIGHT_RGB)
+
     def get_status_led(self) -> bool:
         """True = the status LED is on."""
         return not self.request(ops.GET_STATUS_LED)
@@ -275,6 +279,9 @@ class SessionBase:
     def get_parent_active(self) -> bool:
         return self.request(ops.GET_PARENT_ACTIVE)
 
+    def get_wifi_status(self) -> ops.WifiStatus:
+        return self.request(ops.GET_WIFI_STATUS)
+
     def get_timezone(self) -> ops.Timezone:
         return self.request(ops.GET_TIMEZONE)
 
@@ -292,6 +299,10 @@ class SessionBase:
     # ── Typed helpers: writes (each raises ProtocolError if the camera acks a failure) ──
     def set_night_light(self, preset: ops.NightLight) -> None:
         self.request(ops.SET_NIGHT_LIGHT, ops.NightLight(preset))
+
+    def set_night_light_rgb(self, rgb: tuple[int, int, int]) -> None:
+        """Colour night-light: on in this colour, or off for (0, 0, 0)."""
+        self.request(ops.SET_NIGHT_LIGHT_RGB, rgb)
 
     def set_status_led(self, on: bool) -> None:
         self.request(ops.SET_STATUS_LED, not on)
@@ -344,11 +355,20 @@ class SessionBase:
             )
 
     def move(self, direction: ops.Move, seconds: float) -> None:
-        """Pan or tilt for `seconds`, then stop. Neither command is acked."""
+        """Pan or tilt for `seconds`, then stop. Neither command is acked.
+
+        Uses the moves the camera stops itself (HoldMove), repeated within MOVE_HOLD_S for a longer move,
+        so a lost STOP still ends the move.
+        """
+        hold = ops.HOLD_MOVE[ops.Move(direction)]
         with self._move_lock:
-            self.send(ops.PTZ_COMMAND, ops.Move(direction))
+            end = time.monotonic() + seconds
+            self.send(ops.PTZ_COMMAND, hold)
             try:
-                time.sleep(seconds)
+                while (left := end - time.monotonic()) > 0:
+                    time.sleep(min(left, ops.MOVE_HOLD_S / 2))
+                    if time.monotonic() < end:
+                        self.send(ops.PTZ_COMMAND, hold)      # keep it moving
             finally:
                 self.send(ops.PTZ_COMMAND, ops.Move.STOP)
 

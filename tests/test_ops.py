@@ -73,9 +73,45 @@ def test_stimeday_roundtrip_and_wday():
     assert ops.parse_stimeday(bytes(8)) is None
 
 
+def devinfo_reply(trailer: bytes, model: bytes = b"RM5754") -> bytes:
+    return model.ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + bytes([9, 5, 2, 4]) + bytes(12) + trailer
+
+
 def test_devinfo():
-    r = b"RM5754".ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + bytes([9, 5, 2, 4]) + bytes(20)
-    assert ops.DEVINFO.dec(r) == ops.DevInfo("RM5754", "vtech", "4.2.5.9")
+    r = devinfo_reply(bytes.fromhex("0001b6f08100c800"))
+    assert ops.DEVINFO.dec(r) == ops.DevInfo("RM5754", "vtech", "4.2.5.9", 0xB6, 0xF0, 0x81, 0xC8)
+
+
+def test_devinfo_without_capability_bytes():
+    d = ops.DEVINFO.dec(devinfo_reply(b"")[:36])
+    assert d == ops.DevInfo("RM5754", "vtech", "4.2.5.9")
+    assert (d.pan_tilt, d.rgb_night_light, d.enhanced) == (None, None, None)
+
+
+@pytest.mark.parametrize(("trailer", "pan_tilt", "rgb", "enhanced"), [
+    ("0001b6f08100c800", False, False, True),     # fixed camera, three-colour light
+    ("0001a6f88100c900", True, False, True),      # pan and tilt, no light
+    ("0001a6fa8100e700", True, True, True),       # pan and tilt, colour light
+    ("0001a6f28100ef00", False, True, True),      # fixed camera, colour light
+    ("0001b6f08000c800", False, False, False),    # firmware without enhanced security
+    ("0001a6100000c900", None, None, False),      # older firmware: no feature bits in @51
+    ("0001b6640000e700", None, None, False),
+])
+def test_devinfo_capabilities(trailer, pan_tilt, rgb, enhanced):
+    d = ops.DEVINFO.dec(devinfo_reply(bytes.fromhex(trailer)))
+    assert (d.pan_tilt, d.rgb_night_light, d.enhanced) == (pan_tilt, rgb, enhanced)
+
+
+def test_wifi_status():
+    r = struct.pack("<7i", 71, 1, 0, 0, 7, 0, 3) + bytes(76)
+    assert ops.GET_WIFI_STATUS.dec(r) == ops.WifiStatus(71, True, False)
+
+
+def test_rgb_night_light():
+    assert ops.SET_NIGHT_LIGHT_RGB.enc((255, 128, 0)) == bytes([0x20, 255, 128, 0, 0, 0, 0, 0])
+    assert ops.SET_NIGHT_LIGHT_RGB.enc((0, 0, 0)) == bytes(8)
+    assert ops.GET_NIGHT_LIGHT_RGB.dec(bytes([1, 10, 20, 30, 0, 0, 0, 0])) == (10, 20, 30)
+    assert ops.GET_NIGHT_LIGHT_RGB.dec(bytes([0, 10, 20, 30, 0, 0, 0, 0])) == (0, 0, 0)
 
 
 def test_params():

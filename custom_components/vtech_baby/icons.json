@@ -27,6 +27,9 @@
         "state": {
           "plain": "mdi:shield-off-outline"
         }
+      },
+      "wifi_signal": {
+        "default": "mdi:wifi"
       }
     }
   }

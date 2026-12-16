@@ -13,11 +13,12 @@ You get one device per camera with:
 - live video;
 - motion and sound alerts, as events and as binary sensors;
 - the room temperature, and the too-hot/too-cold alert with its limits;
-- the night-light (red, orange or yellow) and the status LED;
+- the night-light (red, orange or yellow; any colour on cameras with a colour night-light) and the status LED;
 - night vision, resolution, motion sensitivity, sound detection, notification interval and lullaby timer;
 - a speaker for the camera's lullabies, its volume, and text-to-speech or other media;
 - a hold-to-talk dashboard card, to talk live through the camera;
-- pan and tilt buttons, on the RM5764 family (on other models they are added disabled: enable them to try).
+- pan and tilt buttons, on cameras that report they pan and tilt (on others they are added disabled: enable them
+  to try).
 
 ![The camera's device page in Home Assistant](https://raw.githubusercontent.com/Kasoo/vtech_baby/refs/heads/main/images/device.png)
 
@@ -39,6 +40,17 @@ Models someone has tried, where we don't know yet whether they work.
 |---|---|
 | RM5766V2 | [#8](https://github.com/Kasoo/vtech_baby/issues/8) |
 | VM901C | [#4](https://github.com/Kasoo/vtech_baby/issues/4) |
+
+### Suspected from shared firmware
+
+Nobody has reported these yet, but they ship the **same camera firmware image** as a model above, so they
+almost certainly speak the same protocol. Listed as suspected, inferred from the firmware rather than a user
+report — a report either way is very welcome.
+
+| Model | Shares firmware with | Note |
+|---|---|---|
+| RM5756 | RM5766 | same camera image; fixed camera with a colour night-light |
+| RM7756 | RM5766 | same camera image; 7-inch model, fixed camera with a colour night-light |
 
 **Tell us how your camera gets on**, whether it works or not. If your model isn't listed, or doesn't work as
 listed, [open an issue](https://github.com/Kasoo/vtech_baby/issues/new). If it just works, a pull request

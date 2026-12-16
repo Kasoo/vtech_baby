@@ -16,9 +16,11 @@ MOVES: tuple[tuple[str, ops.Move], ...] = (
 )
 
 
-def moves(model: str | None) -> bool:
-    """Whether a camera reporting this DEVINFO model is known to pan and tilt."""
-    return (model or "").strip().upper().startswith(MOVEMENT_MODEL_PREFIXES)
+def moves(dev: ops.DevInfo | None) -> bool:
+    """Whether the camera pans and tilts: as its DEVINFO says, or by model on firmware that doesn't say."""
+    if dev is not None and dev.pan_tilt is not None:
+        return dev.pan_tilt
+    return (dev.model if dev else "").strip().upper().startswith(MOVEMENT_MODEL_PREFIXES)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -30,7 +32,7 @@ class VtechMoveButton(VtechEntity, ButtonEntity):
         super().__init__(manager, key)
         self._direction = direction
         dev = manager.data.devinfo if manager.data else None
-        self._attr_entity_registry_enabled_default = moves(dev.model if dev else None)
+        self._attr_entity_registry_enabled_default = moves(dev)
 
     async def async_press(self) -> None:
         await self.coordinator.async_command(lambda s: s.move(self._direction, MOVE_STEP_S))

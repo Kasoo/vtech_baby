@@ -35,7 +35,7 @@ The feature is opt-in, so the integration offers it in two places and never acts
    The manager raises it after a connect when all of these hold:
    - the session connected plain;
    - the model is a tested one (`TESTED_MODELS`);
-   - the camera firmware from DEVINFO is `MIN_CAMERA_FW` (4.2.5.9) or newer.
+   - the camera's DEVINFO reports enhanced support (`@52` bit 0, `DevInfo.enhanced`).
 
    It is the proactive offer. A fixable issue has no description of its own: the fix flow's first screen
    explains it. **Ignore** is the rejection: Home Assistant keeps an ignored issue ignored
@@ -59,12 +59,13 @@ Both entry points run the same steps, from a mixin shared by the `ConfigFlow` (r
 nothing reaches the camera before the last one.
 
 1. **`enhanced`** (the intro). It explains what enhanced adds, that it applies to the handset too, and
-   that it is one way. It gives the recovery procedure (below) in full **before** any choice. It shows
-   the camera's firmware next to the oldest version known to work. It aborts with `enhanced_not_connected`
+   that it is one way. It gives the recovery procedure (below) in full **before** any choice. It aborts with `enhanced_not_connected`
    or `enhanced_already` when the camera isn't connected, or isn't plain.
-2. **`enhanced_camera`**, only when the firmware is older than `MIN_CAMERA_FW` or unreadable. A checkbox
-   reads "This camera has run in enhanced mode before". Left unticked, the flow aborts with
-   `enhanced_camera_unsupported`.
+2. **`enhanced_camera`**, only on a model that isn't a tested one, or when DEVINFO is too short to say. A
+   checkbox reads "This camera has run in enhanced mode before". Left unticked, the flow aborts with
+   `enhanced_camera_unsupported`. A camera whose DEVINFO says it has no enhanced mode gets neither the
+   Repairs offer nor the Reconfigure menu entry (`can_offer`); a flow that reaches the steps anyway aborts with
+   `enhanced_firmware_unsupported`.
 3. **`enhanced_parent`**, a choice of exactly one:
    - no handset;
    - a handset on Parent Unit Version 4.2.1.2 or newer (Menu → Help → Product Info & Support);
@@ -150,8 +151,8 @@ All built: the first in `d9bb012`, the rest with the flow.
   keeps an empty key for a plain camera, matching the kit's reference client.
 - **`ops.ACTIVATE_ENHANCED = Op(0x7EF, ..., lambda: bytes(20), reply=0x7F0)`**, with any reply counting as
   success. The opcode reference names it.
-- **`const.MIN_CAMERA_FW = "4.2.5.9"`, `MIN_PARENT_FW = "4.2.1.2"`**, with the dotted numeric compare
-  from the kit tool (`fw_at_least`).
+- **`const.MIN_PARENT_FW = "4.2.1.2"`**, shown to the owner for the handset. Camera support is the DEVINFO
+  flag (`manager.enhanced_support`), not a version: version series differ between models.
 
 ## Tests
 

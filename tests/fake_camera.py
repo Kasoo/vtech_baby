@@ -46,8 +46,12 @@ class FakeCamera:
         self.parent = 1
         self.model = b"RM5754"
         self.firmware = bytes([9, 5, 2, 4])  # 4.2.5.9, least significant first
+        self.trailer = bytes.fromhex("0001b6f08100c800")   # DEVINFO @48..55: fixed, preset light, enhanced
+        self.wifi = [71, 1, 1, 1, 7, 0, 3]  # 0x7a9 words: signal %, connected, internet, cloud, ping, loss, ?
+        self.rgb: list[int] | None = None    # the colour night-light [mode, R, G, B]; None = not fitted
         self.on_activate = None              # called on the switch to enhanced security (0x7ef)
         self.moves: list[tuple[int, int]] = []   # 0x1001 (control, speed), in the order received
+        self.received: list[int] = []        # request opcodes, in the order received
         self.silent: set[int] = set()        # request opcodes to ignore (no reply)
         self.fail_acks: set[int] = set()     # request opcodes to ack as failed
         self.event_pages: list[bytes] = []
@@ -65,12 +69,23 @@ class FakeCamera:
 
     def handle(self, code, p):
         """Return a list of (opcode, payload) replies for request `code`."""
+        self.received.append(code)
         if code in self.silent:
             return []
         fail = code in self.fail_acks
         w = lambda i: struct.unpack_from("<i", p, 4 * i)[0]          # noqa: E731
         if code == 0x330:
-            return [(0x331, self.model.ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + self.firmware + bytes(20))]
+            return [(0x331, self.model.ljust(16, b"\0") + b"vtech".ljust(16, b"\0") + self.firmware + bytes(12)
+                     + self.trailer)]
+        if code == 0x7A8:
+            return [(0x7A9, i32(*self.wifi) + bytes(104 - 28))]
+        if code in (0x7C6, 0x7D4) and self.rgb is None:
+            return []
+        if code == 0x7C6:
+            return [(0x7C7, bytes(self.rgb) + bytes(4))]
+        if code == 0x7D4:
+            self.rgb = [0, 0, 0, 0] if p[0] == 0 else [1, p[1], p[2], p[3]]
+            return [(0x7D5, bytes([1, 0, 0, 0]))]
         if code == 0x733:
             return [(0x734, i32(*self.params))]
         if code == 0x731:

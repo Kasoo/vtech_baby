@@ -17,7 +17,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
 
-from .const import MIN_CAMERA_FW, MIN_PARENT_FW, RECOVERY_URL
+from .const import MIN_PARENT_FW, RECOVERY_URL
 
 if TYPE_CHECKING:
     from .manager import CameraManager
@@ -35,9 +35,11 @@ def manager_of(entry: ConfigEntry) -> CameraManager | None:
 
 
 def can_offer(entry: ConfigEntry) -> bool:
-    """The camera is connected, in plain mode: the switch can be offered."""
+    """The camera is connected, in plain mode, and doesn't report its firmware lacks enhanced mode: the switch
+    can be offered."""
     manager = manager_of(entry)
-    return manager is not None and manager.session is not None and manager.session.plain
+    return (manager is not None and manager.session is not None and manager.session.plain
+            and manager.enhanced_support is not False)
 
 
 class EnhancedSteps:
@@ -60,7 +62,7 @@ class EnhancedSteps:
         manager = manager_of(entry)
         dev = manager.session.devinfo if manager is not None and manager.session is not None else None
         return {"name": entry.title, "firmware": (dev.firmware if dev else None) or "unknown",
-                "min_camera": MIN_CAMERA_FW, "min_parent": MIN_PARENT_FW, "recovery": RECOVERY_URL}
+                "min_parent": MIN_PARENT_FW, "recovery": RECOVERY_URL}
 
     async def async_step_enhanced(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         entry = self._enhanced_entry()
@@ -71,6 +73,8 @@ class EnhancedSteps:
             return self._enhanced_finish("enhanced_not_connected")
         if not manager.session.plain:
             return self._enhanced_finish("enhanced_already")
+        if manager.enhanced_support is False:
+            return self._enhanced_finish("enhanced_firmware_unsupported")
         if user_input is not None:
             if manager.enhanced_supported:
                 return await self.async_step_enhanced_parent()
@@ -79,7 +83,8 @@ class EnhancedSteps:
                                     description_placeholders=self._placeholders())
 
     async def async_step_enhanced_camera(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Firmware older than MIN_CAMERA_FW, or unknown: only a camera known to have run enhanced goes on."""
+        """A model the switch hasn't been tried on, or firmware that doesn't say whether it supports it: only
+        a camera known to have run enhanced goes on."""
         if user_input is not None:
             if not user_input["prior_enhanced"]:
                 return self._enhanced_finish("enhanced_camera_unsupported")

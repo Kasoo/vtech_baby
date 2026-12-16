@@ -43,8 +43,8 @@ from .const import (
     ISSUE_PARENT_NOT_BACK,
     ISSUE_RESTART_REQUIRED,
     KEEPALIVE_S,
-    MIN_CAMERA_FW,
     PARENT_CHECK_S,
+    WIFI_POLL_S,
     PARENT_RECONNECT_S,
     NOTIFY_INTERVAL_S,
     PAIRING_MODE_GRACE_S,
@@ -155,6 +155,9 @@ async def async_probe(hass: HomeAssistant, hub: Hub, creds: dict[str, Any]) -> P
 
 
 # ── State ────────────────────────────────────────────────────────────────────
+NIGHT_LIGHT_PRESET, NIGHT_LIGHT_RGB, NIGHT_LIGHT_NONE = "preset", "rgb", "none"
+
+
 @dataclass
 class CameraState:
     """The manager's state cache. None = not read yet (or the read failed)."""
@@ -162,6 +165,7 @@ class CameraState:
     params: ops.Params | None = None
     temp_state: int | None = None          # ops.TempState
     night_light: int | None = None
+    night_light_rgb: tuple[int, int, int] | None = None     # (0, 0, 0) = off
     status_led: bool | None = None
     night_vision: int | None = None        # mode setting
     night_active: bool | None = None       # IR currently on (push 0x785 only)
@@ -173,6 +177,7 @@ class CameraState:
     parent_active: bool | None = None
     connection_mode: str | None = None     # lan / p2p / relay (IOTC_Session_Check)
     security_mode: str | None = None       # enhanced (authKey + DTLS) / plain, as the session connected
+    wifi: ops.WifiStatus | None = None     # polled: nothing pushes it
 
 
 def derive_temp_state(temp_c: int, alert: ops.TempAlert) -> int:
@@ -186,10 +191,12 @@ def derive_temp_state(temp_c: int, alert: ops.TempAlert) -> int:
 
 
 _READS: tuple[tuple[str, str], ...] = (
-    ("params", "get_params"), ("night_light", "get_night_light"), ("status_led", "get_status_led"),
+    ("params", "get_params"), ("night_light", "get_night_light"), ("night_light_rgb", "get_night_light_rgb"),
+    ("status_led", "get_status_led"),
     ("night_vision", "get_night_vision"), ("quality", "get_quality"), ("temp_alert", "get_temp_alert"),
     ("motion", "get_motion"), ("sound_detect", "get_sound_detect"),
     ("notify_interval", "get_notify_interval"), ("parent_active", "get_parent_active"),
+    ("wifi", "get_wifi_status"),
 )
 
 
@@ -222,13 +229,34 @@ def read_fields(session: LinkSession, fields: Sequence[str]) -> tuple[dict[str, 
     return values, unread
 
 
-def read_state(session: LinkSession, previous: CameraState | None = None) -> tuple[CameraState, list[str]]:
+def night_light_kind(st: CameraState) -> str:
+    """Which night-light the camera has: a colour one if DEVINFO says so; the preset one if it answered its
+    GET or is a tested model; else none."""
+    dev = st.devinfo
+    if dev is not None and dev.rgb_night_light:
+        return NIGHT_LIGHT_RGB
+    if st.night_light is not None or (dev is not None and dev.model.strip().upper() in TESTED_MODELS):
+        return NIGHT_LIGHT_PRESET
+    return NIGHT_LIGHT_NONE
+
+
+def state_fields(devinfo: ops.DevInfo | None, kind: str | None = None) -> list[str]:
+    """The fields a full read GETs: only the night-light the camera has (by `kind`, or else by DEVINFO)."""
+    if kind is None:
+        kind = NIGHT_LIGHT_RGB if devinfo is not None and devinfo.rgb_night_light else NIGHT_LIGHT_PRESET
+    skip = {NIGHT_LIGHT_RGB: {"night_light"}, NIGHT_LIGHT_PRESET: {"night_light_rgb"}}.get(
+        kind, {"night_light", "night_light_rgb"})
+    return [field for field, _ in _READS if field not in skip]
+
+
+def read_state(session: LinkSession, previous: CameraState | None = None, kind: str | None = None
+               ) -> tuple[CameraState, list[str]]:
     """All GETs. Returns the state, and the fields a timeout left unread (`read_fields`). A failed read
-    keeps the previous value (None on a first read)."""
+    keeps the previous value (None on a first read). `kind`: the night-light, once settled."""
     st = dataclasses.replace(previous) if previous is not None else CameraState()
     st.devinfo, st.connection_mode = session.devinfo, session.connection_mode()
     st.security_mode = "plain" if session.plain else "enhanced"
-    values, unread = read_fields(session, [field for field, _ in _READS])
+    values, unread = read_fields(session, state_fields(session.devinfo, kind))
     for field, value in values.items():
         setattr(st, field, value)
     if st.params is not None and st.temp_alert is not None:
@@ -236,11 +264,12 @@ def read_state(session: LinkSession, previous: CameraState | None = None) -> tup
     return st, unread
 
 
-def _connect_and_read(session: LinkSession, previous: CameraState | None) -> tuple[CameraState, list[str]]:
+def _connect_and_read(session: LinkSession, previous: CameraState | None, kind: str | None = None
+                      ) -> tuple[CameraState, list[str]]:
     """Connect and read everything. What a timeout left unread keeps its value from `previous`, the
     state before the session was lost; what only pushes report starts unknown."""
     session.connect()
-    st, unread = read_state(session)
+    st, unread = read_state(session, kind=kind)
     if previous is not None:
         for field in unread:
             setattr(st, field, getattr(previous, field))
@@ -297,12 +326,14 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         self.hub = hub
         self.uid: str = entry.data[CONF_UID]
         self.session: LinkSession | None = None
+        self.night_light_kind: str | None = None     # NIGHT_LIGHT_*, settled by the first connect
         self.failures = 0                       # consecutive failed connects
         self.last_error: str | None = None
         self._reconnect: asyncio.Task | None = None
         self._quality_reread: asyncio.Task | None = None
         self._unread_reread: asyncio.Task | None = None
         self._parent_watch: asyncio.Task | None = None
+        self._wifi_poll: asyncio.Task | None = None
         self._switch: asyncio.Task[str] | None = None   # the switch to enhanced security
         self._auth_unanswered = 0               # consecutive connects the password check went unanswered
         self._closing = False
@@ -329,7 +360,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
     async def _async_connect(self) -> None:
         session = self._new_session()
         try:
-            state, unread = await self.hass.async_add_executor_job(_connect_and_read, session, self.data)
+            state, unread = await self.hass.async_add_executor_job(_connect_and_read, session, self.data,
+                                                                   self.night_light_kind)
         except BaseException:
             await self.hass.async_add_executor_job(session.close)
             raise
@@ -354,9 +386,16 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         # The credentials work: withdraw any reauth prompt still open.
         for flow in self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}):
             self.hass.config_entries.flow.async_abort(flow["flow_id"])
+        if self.night_light_kind is None:
+            # Settled once per setup: the light platform creates the matching entity, or none.
+            self.night_light_kind = night_light_kind(state)
+            unread = [f for f in unread if f in state_fields(state.devinfo, self.night_light_kind)]
         self.async_set_updated_data(state)
         self._update_security_issues(session)
         self._schedule_unread_reread(unread)
+        if self._wifi_poll is None or self._wifi_poll.done():
+            self._wifi_poll = self.config_entry.async_create_background_task(
+                self.hass, self._async_poll_wifi(), f"{DOMAIN} wifi {self.uid[-4:]}")
 
     async def async_first_connect(self) -> None:
         """Setup-time connect: maps failures to HA's setup exceptions. An unanswered password check is
@@ -403,7 +442,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         if self.session is None:
             raise HomeAssistantError("camera not connected")
         try:
-            state, unread = await self.hass.async_add_executor_job(read_state, self.session, self.data)
+            state, unread = await self.hass.async_add_executor_job(read_state, self.session, self.data,
+                                                                   self.night_light_kind)
         except VtechError as err:
             raise HomeAssistantError(str(err)) from err
         self._schedule_unread_reread(unread)
@@ -593,7 +633,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
     async def async_close(self) -> None:
         """Unload: close this entry's talk-back, live view and session. The hub stays for other entries."""
         self._closing = True
-        for task in (self._reconnect, self._quality_reread, self._unread_reread, self._parent_watch, self._switch):
+        for task in (self._reconnect, self._quality_reread, self._unread_reread, self._parent_watch, self._switch,
+                     self._wifi_poll):
             if task is not None:
                 task.cancel()
         session, self.session = self.session, None
@@ -604,11 +645,16 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
 
     # Enhanced security (kit 09)
     @property
-    def enhanced_supported(self) -> bool:
-        """The camera is a tested model on firmware known to support enhanced security."""
+    def enhanced_support(self) -> bool | None:
+        """Whether the camera's firmware supports enhanced security, as its DEVINFO says (None: unknown)."""
         dev = self.session.devinfo if self.session is not None else None
-        return (dev is not None and dev.model.strip().upper() in TESTED_MODELS
-                and ops.fw_at_least(dev.firmware, MIN_CAMERA_FW))
+        return dev.enhanced if dev is not None else None
+
+    @property
+    def enhanced_supported(self) -> bool:
+        """A tested model whose firmware supports enhanced security: the switch is offered."""
+        dev = self.session.devinfo if self.session is not None else None
+        return dev is not None and dev.model.strip().upper() in TESTED_MODELS and dev.enhanced is True
 
     @callback
     def _update_security_issues(self, session: LinkSession) -> None:
@@ -718,6 +764,21 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
                 _LOG.debug("%s: enhanced check: %s", self.name, err)
             if last:
                 return "unknown"
+
+    async def _async_poll_wifi(self) -> None:
+        """Read the Wi-Fi status every WIFI_POLL_S while a session is up; a reconnect reads it anyway."""
+        while not self._closing:
+            await asyncio.sleep(WIFI_POLL_S)
+            session = self.session
+            if session is None or self._closing:
+                continue
+            try:
+                wifi = await self.hass.async_add_executor_job(session.get_wifi_status)
+            except VtechError as err:
+                _LOG.debug("%s: Wi-Fi status read failed: %s", self.name, err)
+                continue
+            if session is self.session:
+                self.async_patch_state(wifi=wifi)
 
     async def _async_watch_parent(self) -> None:
         """Report a handset that hasn't connected again PARENT_RECONNECT_S after the switch. Without a

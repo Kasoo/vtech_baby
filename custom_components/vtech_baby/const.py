@@ -39,10 +39,10 @@ ISSUES_URL = "https://github.com/Kasoo/vtech_baby/issues/new"
 TESTED_MODELS = frozenset({"RM5754"})
 TESTED_PRODUCT = "VTech RM5754HD"
 
-# Prefixes of the DEVINFO models whose pan and tilt are confirmed to answer 0x1001 (the RM5764 family).
-# The camera acks neither a movement nor an unsupported opcode, so support can't be probed: on any other
-# model the movement buttons are created disabled.
-MOVEMENT_MODEL_PREFIXES = ("RM5764",)
+# Prefixes of the DEVINFO models that pan and tilt, for firmware whose DEVINFO doesn't say (DevInfo.pan_tilt
+# is None). RM5764 is confirmed on a camera, RM5766 not yet. The camera acks neither a movement nor an unsupported opcode, so support can't be probed: on
+# any other such camera the movement buttons are created disabled.
+MOVEMENT_MODEL_PREFIXES = ("RM5764", "RM5766")
 MOVE_STEP_S = 0.5                       # how long one button press moves the camera
 
 # Repair issue ids
@@ -54,13 +54,13 @@ ISSUE_ENHANCED_AVAILABLE = "enhanced_available_{}"
 ISSUE_ENHANCED_FAILED = "enhanced_failed_{}"
 ISSUE_PARENT_NOT_BACK = "parent_not_reconnected_{}"
 
-# Enhanced security (kit 09). The oldest builds known to support it; newer builds are assumed to keep it.
-MIN_CAMERA_FW = "4.2.5.9"
+# Enhanced security (kit 09). The oldest parent handset build known to keep working through the switch.
 MIN_PARENT_FW = "4.2.1.2"
 ENHANCED_VERIFY_S = 90.0        # how long to wait for the camera to take an enhanced connect after the switch
 ENHANCED_RETRY_S = 5.0          # between verify attempts
 PARENT_RECONNECT_S = 300.0      # how long the handset has to connect again after the switch
 PARENT_CHECK_S = 15.0           # between checks for it
+WIFI_POLL_S = 600.0             # between Wi-Fi status reads (nothing pushes it)
 
 SIGNAL_EVENT = "vtech_baby_event_{}"   # .format(entry_id); payload: (ops.EventReport, self_triggered)
 

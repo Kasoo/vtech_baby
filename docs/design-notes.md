@@ -34,8 +34,10 @@ and the known issues.
   authKey connect reconnects plain. `-68` to a keyless connect reconnects enhanced, with the authKey
   derived from the same AV password. The manager then rewrites the entry in the mode that connected (and
   the authKey with it). A `-68` to an authKey connect is a wrong password and goes to reauth.
-- **Enhanced security is opt-in, offered and never applied unasked** (2026-12). A supported camera
-  connected plain gets a fixable Repairs issue. Ignoring it is the refusal, and it stays findable under
+- **Enhanced security is opt-in, offered and never applied unasked** (2026-12). Support is DEVINFO `@52`
+  bit 0, not a firmware version (version series differ between models). A supported camera of a tested
+  model connected plain gets a fixable Repairs issue; on another model the steps ask whether it has run
+  enhanced before. Ignoring it is the refusal, and it stays findable under
   "Show ignored". The camera's Reconfigure menu offers the same steps. The steps show the recovery before
   any choice. A handset in use must be connected during the switch, so it holds the password the key
   derives from. Design, steps and outcomes: `enhanced-opt-in.md`.
@@ -61,12 +63,15 @@ and the known issues.
 
 | Entity | Platform | Write | Read / state |
 |---|---|---|---|
-| Night-light | `light`, colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
+| Night-light (colour) | `light`, RGB, on a camera whose DEVINFO reports a colour night-light. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. Untested on a camera. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
+| Night-light | `light` on a camera that answered `0x7a0` at setup, or a tested model; none on a camera with neither light (`manager.night_light_kind`, settled once per setup; the full reads then skip the light it doesn't have). Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
 | Status LED | `switch` (wire flag inverted: 1 = off) | `0x711` (ack `0x712`) | `0x709 → 0x710`; push `0x7ac` sub 8 |
 | Night vision | `select` Auto / On / Off | `0x715` (ack `0x716`) | `0x713` |
 | Night vision active | `binary_sensor` | — | push `0x785` |
 | Resolution | `select` 1080p / 720p; 1080p refused while the parent unit is on (it would replace the stored preference) | `0x320` | `0x322`; re-read after a write and 3 s / 10 s after each `0x74f` |
 | Parent unit active | `binary_sensor` | — | `0x75a`; push `0x74f` |
+| Wi-Fi signal | `sensor` %, diagnostic | — | `0x7a8` `word0`; at connect, then every `WIFI_POLL_S` (600 s) |
+| Internet access | `binary_sensor` connectivity, diagnostic: whether the camera itself reaches the internet (off when its WAN is blocked) | — | `0x7a8` `word2`, as above |
 | Temperature | `sensor` °C | — | `0x733 @0`; push `0x738` |
 | Temperature state | `sensor` enum ok / too_hot / too_cold | — | push `0x738 @8` |
 | Temperature alerts | `switch` | `0x74d` (ack `0x74e`) | `0x74b`; push `0x7ac` sub 2 |
@@ -76,7 +81,7 @@ and the known issues.
 | Sound sensitivity | `sensor`, read-only (set on the parent handset) | — | `0x734 @16`; re-read on `0x738` |
 | Notification interval | `select` Default / 1 / 3 / 5 / 10 / 30 min / Never | `0x790` | `0x792 → 0x793` |
 | Lullaby timer | `select` 15 / 30 / 60 min / Non-stop | `0x731` word1 | `0x734 @12`; push `0x7ac` sub 0x15 |
-| Pan left / right, Tilt up / down | 4 × `button`. A press moves for 0.5 s (`MOVE_STEP_S`), then stops; presses run one after another. Enabled on DEVINFO models starting with a prefix in `MOVEMENT_MODEL_PREFIXES` (the RM5764 family), created disabled on every other model, since support can't be probed. | `0x1001` direction, then `0x1001` stop (neither acked) | — |
+| Pan left / right, Tilt up / down | 4 × `button`. A press moves for 0.5 s (`MOVE_STEP_S`) with the moves the camera stops itself (`0x3c`–`0x3f`), then stops; presses run one after another. Enabled when DEVINFO reports pan and tilt; on firmware whose DEVINFO doesn't say, on models starting with a prefix in `MOVEMENT_MODEL_PREFIXES` (RM5764, RM5766); created disabled otherwise. | `0x1001` `0x3c`–`0x3f`, then `0x1001` stop (neither acked) | — |
 | Alerts | `event` motion / sound / too_hot / too_cold | — | push `0x1fff` |
 | Motion, Sound | 2 × `binary_sensor`, auto-off after the notification interval + 15 s (min 30 s) | — | push `0x1fff` |
 | Speaker | `media_player`. Sources = the 10 lullabies; stop; volume 0–5 (5 = 1.0; the range is unconfirmed). Play / announce media (TTS, media sources, http(s) URLs) as talk-back, decoded as it plays (PyAV); `play_media` returns when the media has played, new media replaces old. Media stops a lullaby; an announcement restarts it afterwards. Sound alerts from either are tagged self-triggered. | Lullaby `0x735` (ack `0x736`); volume `0x731` word2; talk-back `0x32a`, `0x820`, `0x301`, `0x350`, AV server channel, stop `0x351` (`0x300` if the live view runs) | `0x734 @4`, `@20`; push `0x7ac` sub 1, `0x14` |
@@ -108,10 +113,15 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
   reply) is retried forever. Stale credentials that went silent instead would show as a camera that
   never comes back.
 
-- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, and the buttons are enabled on the
-  whole RM5764 family (DEVINFO model prefix `RM5764`), since DEVINFO may report the model without its
-  suffix. The RM5754HD has no motor: it accepts `0x1001` silently, so its buttons do nothing. Add a
-  prefix to `MOVEMENT_MODEL_PREFIXES` once another family is confirmed to move. Also unknown: whether the
+- The colour night-light's state is read at connect and after a write only: whether the camera pushes a
+  change made on the handset is unknown, so one shows in HA after the next full re-read or reconnect.
+- The night-light kind is settled once per setup. On an untested model without the colour light, a
+  `0x7a0` that times out (rather than being ignored) at setup leaves the camera with no light entity until
+  the entry is reloaded.
+- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, with controls `1`/`2`/`3`/`6`; the
+  `0x3c`–`0x3f` moves the buttons now send haven't been run on a camera yet (how far one goes in 0.5 s,
+  and whether the camera stops it sooner by itself). The RM5754HD has no motor: it accepts `0x1001`
+  silently, and its DEVINFO says so, so its buttons are created disabled. Also unknown: whether the
   motor stops by itself at the end of its travel or when a session ends mid-movement, and whether a
   movement disturbs the live view. With one session streaming and a second one moving the camera, the
   first stopped bringing video for 10–25 s after three of ten movements; whether the cause is the

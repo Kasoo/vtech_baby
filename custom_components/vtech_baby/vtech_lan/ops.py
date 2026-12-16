@@ -31,6 +31,10 @@ class NightLight(enum.IntEnum):
     RED = 3
 
 
+#: 0x7d4 @0 selector for "custom colour, R G B in @1..3"; 0 is off.
+RGB_ON = 0x20
+
+
 class NightVisionMode(enum.IntEnum):
     """0x715 / 0x714 day/night mode setting (the state is the 0x785 push)."""
     AUTO = 0
@@ -102,7 +106,7 @@ VOLUME_MIN, VOLUME_MAX = 0, 5
 
 
 class Move(enum.IntEnum):
-    """0x1001 control byte. The camera keeps moving in a direction until it gets STOP."""
+    """0x1001 control byte: a move that runs until STOP."""
     STOP = 0
     UP = 1
     DOWN = 2
@@ -110,7 +114,21 @@ class Move(enum.IntEnum):
     RIGHT = 6
 
 
-#: 0x1001 speed byte. The RM5764V2 moves at one speed whatever it holds.
+class HoldMove(enum.IntEnum):
+    """0x1001 control byte: a move the camera stops itself MOVE_HOLD_S after the last one. Another while it
+    moves extends it; STOP ends it sooner. Unconfirmed on a camera: only Move's codes have been run."""
+    LEFT = 0x3C
+    RIGHT = 0x3D
+    UP = 0x3E
+    DOWN = 0x3F
+
+
+HOLD_MOVE = {Move.UP: HoldMove.UP, Move.DOWN: HoldMove.DOWN, Move.LEFT: HoldMove.LEFT, Move.RIGHT: HoldMove.RIGHT}
+
+#: How long the camera keeps moving after the last HoldMove.
+MOVE_HOLD_S = 1.5
+
+#: 0x1001 speed byte. The camera ignores it.
 MOVE_SPEED = 4
 
 
@@ -142,9 +160,34 @@ class ParamSubtype(enum.IntEnum):
 # ── Decoded payloads ─────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class DevInfo:
+    """0x331. The capability bytes @50..55 are None when the reply is shorter than 56 bytes."""
     model: str
     vendor: str
     firmware: str | None
+    functions: int | None = None      # @50
+    features: int | None = None       # @51
+    features1: int | None = None      # @52
+    model_type: int | None = None     # @54, u16
+
+    @property
+    def has_feature_bits(self) -> bool:
+        """@51 carries the pan-tilt and colour-light bits only when its bits 4-7 are all set."""
+        return self.features is not None and self.features & 0xF0 == 0xF0
+
+    @property
+    def pan_tilt(self) -> bool | None:
+        """The camera pans and tilts (0x1001). None: the firmware doesn't say."""
+        return bool(self.features & 0x08) if self.has_feature_bits else None   # type: ignore[operator]
+
+    @property
+    def rgb_night_light(self) -> bool | None:
+        """The night-light takes any colour (0x7d4). None: the firmware doesn't say."""
+        return bool(self.features & 0x02) if self.has_feature_bits else None   # type: ignore[operator]
+
+    @property
+    def enhanced(self) -> bool | None:
+        """The firmware supports enhanced security (0x7ef). None: the reply is too short to say."""
+        return None if self.features1 is None else bool(self.features1 & 0x01)
 
 
 @dataclass(frozen=True)
@@ -269,21 +312,35 @@ def parse_stimeday(b: bytes, tz: dt.tzinfo | None = UTC) -> dt.datetime | None:
         return None
 
 
+@dataclass(frozen=True)
+class WifiStatus:
+    """0x7a9: the camera's own view of its Wi-Fi link."""
+    signal: int                 # router signal level, %
+    connected: bool             # joined to the router
+    internet: bool              # internet reachable
+
+
 # ── Decoders ─────────────────────────────────────────────────────────────────
-def fw_at_least(fw: str | None, minimum: str) -> bool:
-    """Compare dotted versions number by number; a missing or unparsable version fails."""
-    try:
-        return tuple(int(x) for x in fw.split(".")) >= tuple(int(x) for x in minimum.split("."))  # type: ignore[union-attr]
-    except (AttributeError, ValueError):
-        return False
-
-
 def dec_devinfo(r: bytes) -> DevInfo:
     _need(r, 32, "DEVINFO")
     model = r[0:16].split(b"\0", 1)[0].decode("latin1", "replace")
     vendor = r[16:32].split(b"\0", 1)[0].decode("latin1", "replace")
     fw = ".".join(str(b) for b in reversed(r[32:36])) if len(r) >= 36 else None
-    return DevInfo(model, vendor, fw)
+    if len(r) < 56:
+        return DevInfo(model, vendor, fw)
+    return DevInfo(model, vendor, fw, r[50], r[51], r[52], struct.unpack_from("<H", r, 54)[0])
+
+
+def dec_rgb_light(r: bytes) -> tuple[int, int, int]:
+    """0x7c7 [mode, R, G, B, ...]: the colour, (0, 0, 0) when the light is off (mode 0)."""
+    _need(r, 4, "GET_NIGHT_LIGHT_RGB")
+    return (0, 0, 0) if r[0] == 0 else (r[1], r[2], r[3])
+
+
+def dec_wifi_status(r: bytes) -> WifiStatus:
+    _need(r, 12, "GET_WIFI_STATUS")
+    signal, connected, internet = struct.unpack_from("<3i", r, 0)
+    return WifiStatus(signal, bool(connected), bool(internet))
 
 
 def dec_params(r: bytes) -> Params:
@@ -411,7 +468,7 @@ SPEAKER_STOP = Op(0x351, "IOTYPE_USER_IPCAM_SPEAKERSTOP", enc_channel)
 GET_TIMEZONE = Op(0x3A0, "IOTYPE_USER_IPCAM_GET_TIMEZONE_REQ", lambda: bytes(268), reply=0x3A1,
                   dec=dec_timezone)
 PTZ_COMMAND = Op(0x1001, "IOTYPE_USER_IPCAM_PTZ_COMMAND",
-                 lambda control: bytes([int(control), MOVE_SPEED if control else 0]) + bytes(6))
+                 lambda control: bytes([int(control), MOVE_SPEED if control else 0]) + bytes(6))   # no reply
 VIDEO_FULLRATE = Op(0x719, "VIDEO_FULLRATE", lambda: _i32(0, 0))       # send just before START
 LIVE_VIEW_KEY = Op(0x820, "LIVE_VIEW_KEY", lambda payload=b"": payload, reply=0x821)
 
@@ -420,6 +477,16 @@ SET_NIGHT_LIGHT = Op(0x7A2, "IOTYPE_VTECH_SET_NIGHT_LIGHT_REQ", lambda v: bytes(
                      reply=0x7A3, ok=_ack_byte0_is(1))
 GET_NIGHT_LIGHT = Op(0x7A0, "IOTYPE_VTECH_RM_SERIES_GET_NIGHT_LIGHT_REQ", enc_zero4, reply=0x7A1,
                      dec=_dec_byte(0, "GET_NIGHT_LIGHT"))
+
+# Wi-Fi diagnostics
+GET_WIFI_STATUS = Op(0x7A8, "GET_CAM_WIFI_STATUS", enc_zero4, reply=0x7A9, dec=dec_wifi_status)
+
+# Colour night-light (cameras whose DEVINFO reports rgb_night_light)
+SET_NIGHT_LIGHT_RGB = Op(0x7D4, "IOTYPE_VTECH_RM_SERIES_SET_NIGHT_LIGHT_NEW_REQ",
+                         lambda rgb: bytes([RGB_ON, *rgb]) + bytes(4) if any(rgb) else bytes(8),
+                         reply=0x7D5, ok=_ack_byte0_is(1))
+GET_NIGHT_LIGHT_RGB = Op(0x7C6, "GET_NIGHT_LIGHT_RGB", enc_zero4, reply=0x7C7,
+                         dec=dec_rgb_light)
 
 # Status LED — the wire flag is "LED disabled": 1 = off
 SET_STATUS_LED = Op(0x711, "SET_STATUS_LED", lambda led_off: _i32(0, 1 if led_off else 0),

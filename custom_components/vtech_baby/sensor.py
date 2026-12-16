@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -47,6 +47,9 @@ SENSORS: tuple[VtechSensorDescription, ...] = (
     VtechSensorDescription(
         key="security_mode", device_class=SensorDeviceClass.ENUM, options=["enhanced", "plain"],
         entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.security_mode),
+    VtechSensorDescription(
+        key="wifi_signal", native_unit_of_measurement=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.wifi.signal if s.wifi else None),
 )
 
 
