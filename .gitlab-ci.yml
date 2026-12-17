@@ -84,7 +84,8 @@ pytest:
   script:
     - vtech-link/release.sh $SETS $EXTRA
     - vtech-link/tools/ha_import_check.sh $SETS
-    - (cd vtech-link/dist && sha256sum */_vtech_link.abi3.so */_vtech_link.pyd 2>/dev/null > SHA256SUMS-$ARCH; echo "$CI_COMMIT_SHA" > REVISION-$ARCH)
+    # nullglob: only x86_64 builds a .pyd, and an unmatched pattern would make sha256sum fail.
+    - (cd vtech-link/dist && shopt -s nullglob && sha256sum */_vtech_link.abi3.so */_vtech_link.pyd > SHA256SUMS-$ARCH && echo "$CI_COMMIT_SHA" > REVISION-$ARCH)
   artifacts:
     paths: [vtech-link/dist/]
     expire_in: 90 days
