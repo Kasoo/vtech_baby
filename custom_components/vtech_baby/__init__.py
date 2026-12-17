@@ -1,4 +1,4 @@
-"""The VTech RM5754HD baby-monitor integration: LAN-direct over ThroughTek's Kalay protocol.
+"""The VTech RM-series baby-monitor integration: LAN-direct over ThroughTek's Kalay protocol.
 
 Design notes: AGENTS.md. The protocol module (vtech-link) is loaded once per process by a hub shared by
 all entries (`vtech_lan/hub.py`); each config entry owns one CameraManager (one camera session).

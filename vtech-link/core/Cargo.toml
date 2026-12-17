@@ -1,6 +1,6 @@
 [package]
 name = "vtech-link-core"
-description = "LAN-only client for the VTech RM5754HD camera's IOTC/DTLS/AV wire protocol"
+description = "LAN-only client for the IOTC/DTLS/AV wire protocol of VTech RM-series cameras"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,4 +1,4 @@
-"""vtech_lan — LAN-local protocol library for the VTech RM5754HD (ThroughTek/TUTK Kalay).
+"""vtech_lan — LAN-local protocol library for VTech RM-series cameras (ThroughTek/TUTK Kalay).
 
 No Home Assistant imports: usable and testable standalone. Specification: docs/vtech-lan-kit/docs/.
 

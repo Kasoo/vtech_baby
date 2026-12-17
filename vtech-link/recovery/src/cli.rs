@@ -10,7 +10,7 @@ use crate::{Env, FACTORY_PASSWORD, LinkCamera, Mode, bridge, keys, recover, sear
 pub const USAGE: &str = "\
 usage: vtech-link COMMAND [options]
 
-Tools for a VTech RM5754HD camera on this network. Not affiliated with VTech or ThroughTek.
+Tools for a VTech RM-series camera on this network. Not affiliated with VTech or ThroughTek.
 
 commands:
   search                  list the cameras that answer here, with their UIDs

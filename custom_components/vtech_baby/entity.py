@@ -22,7 +22,7 @@ class VtechEntity(CoordinatorEntity[CameraManager]):
             identifiers={(DOMAIN, manager.uid)},
             connections={(CONNECTION_NETWORK_MAC, mac)} if mac else set(),
             manufacturer="VTech",
-            model=dev.model if dev else "RM5754HD",
+            model=dev.model if dev else None,
             sw_version=dev.firmware if dev else None,
             name=entry.title,
         )

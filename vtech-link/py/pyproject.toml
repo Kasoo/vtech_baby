@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "vtech-link"
-description = "LAN-direct transport for the VTech RM5754HD baby monitor, for the vtech_baby Home Assistant integration"
+description = "LAN-direct transport for VTech RM-series baby monitors, for the vtech_baby Home Assistant integration"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]
