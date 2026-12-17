@@ -1,13 +1,13 @@
 # Will my VTech model work?
 
-This integration is written and tested for the **RM5754HD**. VTech sells many baby monitors, and most
-are likely built on the same platform, but another model may use different credentials, a different
-pairing-QR format, or control opcodes this integration doesn't send. This page helps you find out how
-far your model gets — using only your own camera and its pairing QR. You don't need a VTech account for
-the checks here, and nothing here inspects the VTech app.
+This integration is developed and tested on the **RM5754HD**, and several other RM-series models are
+reported to work. Another model may still use different credentials, a different pairing-QR format, or
+control opcodes this integration doesn't send. This page helps you find out how far your model gets — using
+only your own camera and its pairing QR. You don't need a VTech account for the checks here, and nothing
+here inspects the VTech app.
 
 > Models reported so far, and how they got on, are listed in the README,
-> ["Known supported devices"](README.md#known-supported-devices).
+> ["Supported models"](README.md#supported-models).
 
 > **Status — version-1 QRs (e.g. RM5764HD / RM7766).** Some models emit a version-1 pairing QR. Its
 > 8-character field is the AV password of a **plain-mode** camera, which connects with no authKey, so the

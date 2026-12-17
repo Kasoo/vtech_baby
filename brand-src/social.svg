@@ -30,8 +30,8 @@
     <text x="80" y="272" font-size="56" font-weight="700">VTech Baby</text>
     <text x="80" y="338" font-size="56" font-weight="700">Monitor</text>
     <text x="80" y="390" font-size="30" font-weight="600" fill="#18bcf2">Home Assistant integration</text>
-    <text x="80" y="450" font-size="25" fill="#d0d0d6">LAN-only control of the</text>
-    <text x="80" y="484" font-size="25" fill="#d0d0d6">RM5754HD baby monitor camera.</text>
+    <text x="80" y="450" font-size="25" fill="#d0d0d6">LAN-only control of VTech</text>
+    <text x="80" y="484" font-size="25" fill="#d0d0d6">RM-series baby monitor cameras.</text>
     <text x="80" y="540" font-size="22" fill="#a0a0aa">Unofficial · not affiliated with VTech</text>
   </g>
 </svg>

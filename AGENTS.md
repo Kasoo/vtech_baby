@@ -4,8 +4,9 @@ Notes for working on this repo. User-facing docs are in `README.md`; keep that s
 
 ## What it is
 
-A Home Assistant integration (domain `vtech_baby`) that controls and monitors the **VTech RM5754HD**
-baby-monitor camera **LAN-direct, with no cloud**. The camera speaks only ThroughTek's Kalay P2P
+A Home Assistant integration (domain `vtech_baby`) that controls and monitors **VTech RM-series**
+baby-monitor cameras **LAN-direct, with no cloud**. It is developed and tested on the RM5754HD; the models
+others have reported are in the README's "Supported models". The camera speaks only ThroughTek's Kalay P2P
 protocol (TUTK). The integration has its own implementation of the transport, vtech-link
 (`vtech-link/`, Rust), a Python extension module published to PyPI, loaded into Home Assistant's
 process. The opcode layer above the transport is Python. Not affiliated with VTech or ThroughTek.
