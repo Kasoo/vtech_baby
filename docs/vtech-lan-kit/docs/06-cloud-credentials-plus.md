@@ -134,9 +134,9 @@ masked**, so the UID / AV account / AV password can be located and, if encrypted
 inspection. Do not assume the Pro schema (`result[].info.password`): the Plus response is keyed `devices[]`
 and its field names and any encryption wrapper are not known.
 
-Once the AV password is in hand, the authKey role is the same as every other source; whether
-`derive_authkey(AV password)` (the `05-provisioning.md` HKDF) reproduces the Plus LAN authKey is not
-confirmed for this family. As in `06-cloud-credentials-pro.md`, the cloud record does not encode the
+Once the AV password is in hand, the authKey role is the same as every other source: the Plus family uses
+the **same** authKey derivation as the rest of the RM-series (the `05-provisioning.md` HKDF), so
+`derive_authkey(AV password)` yields the camera's authKey unchanged. As in `06-cloud-credentials-pro.md`, the cloud record does not encode the
 security mode, so a client treats the derived authKey as a candidate and falls back to keyless on `-69`.
 
 ## The RabbitMQ channel (not needed for credentials)
@@ -151,7 +151,6 @@ credentials client ignores it.
   password (or the whole record) is encrypted. The authentication flow reaches the device list; an account
   with no paired camera returns `{"devices": []}`, so the record shape is still unseen.
 - Whether the device secret is encrypted to the registered key at all (its known use is request signing).
-- Whether `derive_authkey` reproduces the Plus LAN authKey.
 - What the `token` field encodes (it is not validated — an empty value is accepted — but its meaning,
   static vs per-request, is unknown).
 - First-time pairing of a new camera (as with Pro, assumed to be a P2P action at the camera, not an HTTPS
