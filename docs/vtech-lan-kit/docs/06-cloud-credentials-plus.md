@@ -6,7 +6,10 @@ the Pro family in `06-cloud-credentials-pro.md`: a single VTech API host (`vtbm0
 model and the device-list endpoint all differ.
 
 As with the Pro flow, the aim is the per-camera **UID / AV account / AV password** for a camera already
-paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. The **authentication
+paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. The cloud is not the only
+route to these: once a Baby Plus camera has been set up on the home router from its parent unit, the parent's
+pairing QR carries the camera's UID and AV password directly (`05-provisioning.md`), so a camera in that state
+can be provisioned offline without this flow. The **authentication
 flow is fully mapped**: sign-in, emailed 2FA (when the account asks for it), registering a generated RSA
 public key, and signing every subsequent request with `x-request-signature` (construction below) get a
 client through `oauth/token` and to the device list. What is **not** confirmed is the **shape of a populated
