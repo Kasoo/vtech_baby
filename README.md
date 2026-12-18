@@ -24,16 +24,49 @@ You get one device per camera with:
 
 ## Supported models
 
-| Model | Status | Details |
-|---|---|---|
-| RM5754HD | Tested by the author | |
-| RM5764HD | Reported working | [#2](https://github.com/Kasoo/vtech_baby/issues/2) |
-| RM5764V2 | Reported working | [#7](https://github.com/Kasoo/vtech_baby/pull/7) |
-| RM7764-2HD | Partly working | [#9](https://github.com/Kasoo/vtech_baby/issues/9) |
-| RM7766 | Reported pairing | [#3](https://github.com/Kasoo/vtech_baby/issues/3) |
-| RM5766V2 | Tried, result not known yet | [#8](https://github.com/Kasoo/vtech_baby/issues/8) |
-| VM901C | Tried, result not known yet | [#4](https://github.com/Kasoo/vtech_baby/issues/4) |
-| RM5756, RM7756 | Expected to work: same camera firmware as the RM5766 | |
+The integration talks directly to the baby unit (camera), however we require the pairing QR from the parent
+unit so support for both is currently required. VTech's RM-series splits into two generations (each with its
+own app), plus the VM-series, which has not been investigated yet; within a generation several models share
+the same camera firmware, so a result on one carries across to the others.
+
+**Outlook:** ✅ works · 🟡 likely / partial · 🔵 _(model)_ same camera firmware as that model · ⚪ unknown.
+
+### Baby Pro — *MyVTech Baby Pro* app
+
+| Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
+|---|---|---|---|---|---|
+| **RM5754HD** | 5″ · fixed | RM5754 · v4.2.5.9 | RM5754 (5″) | ✅ works | author |
+| **RM5764HD** (HDV2 / V2) | 5″ · pan-tilt | RM5764 · v4.2.5.9 | RM5754 (5″) | ✅ works | users [#2], [#7] |
+| **RM7754HD** (HDV2) | 7″ · fixed | unknown | RM7754 (7″) | 🟡 likely | — |
+| **RM7764HD** (-2HD) | 7″ · pan-tilt | unknown | RM7754 (7″) | 🟡 partial | user [#9] |
+
+### Baby Plus — *MyVTech Baby Plus* app
+
+| Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
+|---|---|---|---|---|---|
+| **RM5756HD** | 5″ · fixed | RM5766 · v2.2.4.9 | RM5766 (5″) | 🔵 (RM5766) | — |
+| **RM5766HD** (V2) | 5″ · pan-tilt | RM5766 · v2.2.4.9 | RM5766 (5″) | 🟡 likely | user [#8] |
+| **RM7756HD** | 7″ · fixed | RM5766 · v2.2.4.9 | RM7766 (7″) | 🔵 (RM5766) | — |
+| **RM7766HD** (-2HD) | 7″ · pan-tilt | unknown | RM7766 (7″) | 🟡 likely | user [#3] |
+
+### VM-series
+
+| Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
+|---|---|---|---|---|---|
+| **VM901** (HD / -2HD / VM901C) | 5″ · pan-tilt | unknown | VM901 (5″) | ⚪ unknown | user [#4] |
+| **VM928HD** (-2HD) | pan-tilt | unknown | VM928 | ⚪ unknown | — |
+
+[#2]: https://github.com/Kasoo/vtech_baby/issues/2
+[#3]: https://github.com/Kasoo/vtech_baby/issues/3
+[#4]: https://github.com/Kasoo/vtech_baby/issues/4
+[#7]: https://github.com/Kasoo/vtech_baby/pull/7
+[#8]: https://github.com/Kasoo/vtech_baby/issues/8
+[#9]: https://github.com/Kasoo/vtech_baby/issues/9
+
+**What the model numbers encode.** An RM number reads as screen · camera · generation: the **first** digit is
+the parent screen (5 = 5″, 7 = 7″), the **third** is the camera (5 = fixed, 6 = pan-tilt), and the **last** is
+the generation (4 = Baby Pro, 6 = Baby Plus). So an RM**5**7**6**4 is a 5″ pan-tilt Baby Pro and its 7″ twin
+is the RM**7**7**6**4; the matching Baby Plus models end in 6 (RM5766 / RM7766).
 
 Other VTech models may use different commands or secrets, and may work only partly or not at all. When you
 add a camera of any model but the RM5754HD, the integration warns you before you choose whether to add it.
