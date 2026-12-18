@@ -7,9 +7,10 @@ model and the device-list endpoint all differ.
 
 As with the Pro flow, the aim is the per-camera **UID / AV account / AV password** for a camera already
 paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. The cloud is not the only
-route to these: once a Baby Plus camera has been set up on the home router from its parent unit, the parent's
-pairing QR carries the camera's UID and AV password directly (`05-provisioning.md`), so a camera in that state
-can be provisioned offline without this flow. The **authentication
+route to these: once a Baby Plus camera has been set up on the home router from its parent unit, its
+credentials are expected to appear in the parent unit's pairing QR (`05-provisioning.md`), which would
+provision it offline without this flow. That offline route is confirmed for the Pro family but not yet for a
+Baby Plus camera. The **authentication
 flow is fully mapped**: sign-in, emailed 2FA (when the account asks for it), registering a generated RSA
 public key, and signing every subsequent request with `x-request-signature` (construction below) get a
 client through `oauth/token` and to the device list. What is **not** confirmed is the **shape of a populated
@@ -135,8 +136,9 @@ inspection. Do not assume the Pro schema (`result[].info.password`): the Plus re
 and its field names and any encryption wrapper are not known.
 
 Once the AV password is in hand, the authKey role is the same as every other source: the Plus family uses
-the **same** authKey derivation as the rest of the RM-series (the `05-provisioning.md` HKDF), so
-`derive_authkey(AV password)` yields the camera's authKey unchanged. As in `06-cloud-credentials-pro.md`, the cloud record does not encode the
+the **same** authKey derivation, with the same master key, as the Pro family (the `05-provisioning.md` HKDF),
+so `derive_authkey(AV password)` yields the camera's authKey (not yet exercised against a live Plus camera).
+As in `06-cloud-credentials-pro.md`, the cloud record does not encode the
 security mode, so a client treats the derived authKey as a candidate and falls back to keyless on `-69`.
 
 ## The RabbitMQ channel (not needed for credentials)

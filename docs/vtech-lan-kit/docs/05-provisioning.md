@@ -68,13 +68,16 @@ QR can carry **several cameras**. The types that appear:
 
 The UID (type 3) and the AV password (type 4 or 5) are the credentials carried by the QR.
 
-**A QR can list a camera without its credentials.** Some version-5 QRs carry, for a camera, only its model
-name (type 8) and no UID or AV password, and a QR can list several cameras this way. A camera is listed with
-its UID and AV password only once it has been set up on the home Wi-Fi router from the parent unit; a camera
-that is not yet established on the router — one still used only in direct mode, or one present after the
-parent unit was joined to a new router but not yet reconnected to it — is listed by model name alone.
-Completing the parent unit's camera-to-router setup for that camera and re-reading its QR then yields the
-camera's UID and AV password. Until then, such a camera can't be provisioned from the QR: its UID answers a LAN search
+**A QR can list a camera without its credentials, or omit it.** A camera's UID and AV password are normally
+carried in the QR. They are withheld for a camera only after the parent unit has joined a home Wi-Fi router:
+from then, that camera's credentials stay out of the QR until the camera has been set up on that router from
+the parent unit (other events, such as the parent unit finding the camera on the network again, may also
+restore them). A fresh or direct-only camera whose parent unit has never joined a router still carries its
+credentials. A withheld camera may be **absent from the QR entirely**, or **listed by model name alone**
+(type 8, no UID or AV password); which of the two a given parent unit does is not established — so a camera
+paired to the unit may not appear in its QR at all, and a client should not assume the QR lists every camera.
+Completing the parent unit's camera-to-router setup for such a camera is expected to restore its credentials
+to the QR, but this has not been confirmed. Until then, such a camera can't be provisioned from the QR: its UID answers a LAN search
 (`10-transport-session.md`), and its AV password has to come from elsewhere, such as the owner's VTech account
 (`06-cloud-credentials-pro.md`, `06-cloud-credentials-plus.md`). A client should provision the cameras that do
 carry credentials and say which ones it couldn't.
@@ -166,8 +169,10 @@ authKey = concat( BASE62[ OKM[i] % 62 ]  for i in 0..7 )               # 8 base6
 The authKey is therefore a deterministic function of `(master key, AV password)`. It is passed to
 `IOTC_Connect_ByUIDEx` as specified in `10-transport-session.md`, which sends it in the connect probe on
 each connection attempt. The master key is app-wide and static, and the derivation discards all but 8
-base62 characters of the HKDF output: the mapping from a given AV password to its authKey is fixed, and
-not reversible to recover the password. The DTLS PSK of enhanced mode is a separate derivation of the same
+base62 characters of the HKDF output: the mapping from a given AV password to its authKey is fixed and
+one-way. It is not, however, a secret barrier: the master key is public and the AV password space is small
+(8 characters), so anyone who observes an authKey can recover the AV password by an offline search, and from
+it the DTLS PSK. The DTLS PSK of enhanced mode is a separate derivation of the same
 AV password (`SHA-256(AV password)`, `10-transport-session.md`); the two share only their input.
 
 ## Putting it together
