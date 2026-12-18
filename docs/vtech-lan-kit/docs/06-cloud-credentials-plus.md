@@ -9,8 +9,8 @@ As with the Pro flow, the aim is the per-camera **UID / AV account / AV password
 paired to the account; the LAN protocol (`10`+) and the authKey role are unchanged. The cloud is not the only
 route to these: once a Baby Plus camera has been set up on the home router from its parent unit, its
 credentials are expected to appear in the parent unit's pairing QR (`05-provisioning.md`), which would
-provision it offline without this flow. That offline route is confirmed for the Pro family but not yet for a
-Baby Plus camera. The **authentication
+provision it offline without this flow. Pro-family QRs are seen to carry credentials; the router-setup
+condition itself has not been observed on either family. The **authentication
 flow is fully mapped**: sign-in, emailed 2FA (when the account asks for it), registering a generated RSA
 public key, and signing every subsequent request with `x-request-signature` (construction below) get a
 client through `oauth/token` and to the device list. What is **not** confirmed is the **shape of a populated
