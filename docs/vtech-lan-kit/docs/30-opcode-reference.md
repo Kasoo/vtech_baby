@@ -82,14 +82,29 @@ ignores `0x1001` silently: no reply, no error, no effect on the session.
 |---|---|---|
 | `0` | stop | — |
 | `1` / `2` / `3` / `6` | up / down / left / right | only on a stop |
-| `0x3e` / `0x3f` / `0x3c` / `0x3d` | up / down / left / right | **by itself ~1.5 s after the last one**; another of these while it moves extends the move, a stop ends it sooner. Unconfirmed on a live camera. |
+| `0x3e` / `0x3f` / `0x3c` / `0x3d` | up / down / left / right | by itself 1.5 s after the last one the camera accepted (see below); a stop ends it sooner. Not yet run on a live camera. |
 
-- For a step of a chosen length, send a `0x3c`–`0x3f` move, then a stop after that time; if the stop is
-  lost, the camera still stops within ~1.5 s. For a longer move, repeat the move within 1.5 s. (All
-  unconfirmed until `0x3c`–`0x3f` have been run on a camera.)
-- Distance follows the time moved: 0.6 s of pan with control `3` shifts the picture by about a fifth of
-  its width. Unconfirmed: whether a `0x3c`–`0x3f` move covers the same distance per second, and whether the
-  camera stops it sooner than 1.5 s on its own.
+- **How the vendor's own devices use them.** The parent handset's direction keys send a `0x3c`–`0x3f` control
+  when a key goes down (and again on each key auto-repeat) and a stop (`0`) when the key is released. The
+  vendor's phone app instead sends `1`/`2`/`3`/`6` (speed byte 8) and a stop. So both families are used, each
+  with a stop at the end; neither is a fixed-length step, and a tap is a short hold followed by a stop.
+- **The 1.5 s** is a countdown the camera starts when it accepts a `0x3c`–`0x3f`; it stops the motor when it
+  runs out. It is not a fixed-length move and not a poll. It is a safety net for a lost stop.
+- **A repeat only extends the move while the camera considers the motor to be moving** (the motor controller
+  reports this; a stop does not clear it, the controller's own end-of-move report does). In that state a
+  repeat only restarts the 1.5 s countdown and sends the motor nothing. If the camera does not consider the
+  motor moving, the same control starts a new move. So a `0x3c`–`0x3f` sent soon after the previous move
+  ended may do nothing or very little.
+- **A stop (`0`) is sent to the motor unconditionally, whichever control started the move.** Whether the motor
+  honours it part-way through a `0x3c`–`0x3f` move is not known.
+- **Not known** for `0x3c`–`0x3f`: the speed (the frames do not carry the explicit speed that `1`/`2`/`3`/`6`
+  do), whether the motor ramps up, and so the distance moved in a given time. Whether a `0x3c`–`0x3f` move
+  covers the same distance per second as `1`/`2`/`3`/`6` is unknown. A user who tried `0x3c`–`0x3f` + a stop
+  0.5 s later reported moves of unpredictable length, mostly longer than `1`/`2`/`3`/`6` for the same time.
+- **Distance follows the time moved** for `1`/`2`/`3`/`6`: 0.5 s of pan with control `3` shifts the picture by
+  about a fifth of its width, consistently (reported on one RM5764V2).
+- **A camera that is digitally zoomed pans its crop window instead and does not move the motor**, whichever
+  control is sent.
 - Every move holds off motion alerts for 5 s, so the camera's own movement doesn't raise one
   (unconfirmed live).
 - Works on a control-only session, and on a second session while another one streams.
