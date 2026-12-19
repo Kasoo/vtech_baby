@@ -355,20 +355,11 @@ class SessionBase:
             )
 
     def move(self, direction: ops.Move, seconds: float) -> None:
-        """Pan or tilt for `seconds`, then stop. Neither command is acked.
-
-        Uses the moves the camera stops itself (HoldMove), repeated within MOVE_HOLD_S for a longer move,
-        so a lost STOP still ends the move.
-        """
-        hold = ops.HOLD_MOVE[ops.Move(direction)]
+        """Pan or tilt for `seconds`, then stop. Neither command is acked."""
         with self._move_lock:
-            end = time.monotonic() + seconds
-            self.send(ops.PTZ_COMMAND, hold)
+            self.send(ops.PTZ_COMMAND, ops.Move(direction))
             try:
-                while (left := end - time.monotonic()) > 0:
-                    time.sleep(min(left, ops.MOVE_HOLD_S / 2))
-                    if time.monotonic() < end:
-                        self.send(ops.PTZ_COMMAND, hold)      # keep it moving
+                time.sleep(seconds)
             finally:
                 self.send(ops.PTZ_COMMAND, ops.Move.STOP)
 

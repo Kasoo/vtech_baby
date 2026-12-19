@@ -1758,7 +1758,7 @@ async def test_pairing_mode_is_logged_once_per_episode(hass: HomeAssistant, fake
 
 
 # ── Pan and tilt (button.py) ──────────────────────────────────────────────────
-MOVE_BUTTONS = {"pan_left": 0x3C, "pan_right": 0x3D, "tilt_up": 0x3E, "tilt_down": 0x3F}
+MOVE_BUTTONS = {"pan_left": 3, "pan_right": 6, "tilt_up": 1, "tilt_down": 2}
 PAN_TILT = bytes.fromhex("0001a6f88100c900")              # DEVINFO @48..55 of a pan-tilt camera
 
 

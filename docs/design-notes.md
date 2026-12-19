@@ -81,7 +81,7 @@ and the known issues.
 | Sound sensitivity | `sensor`, read-only (set on the parent handset) | — | `0x734 @16`; re-read on `0x738` |
 | Notification interval | `select` Default / 1 / 3 / 5 / 10 / 30 min / Never | `0x790` | `0x792 → 0x793` |
 | Lullaby timer | `select` 15 / 30 / 60 min / Non-stop | `0x731` word1 | `0x734 @12`; push `0x7ac` sub 0x15 |
-| Pan left / right, Tilt up / down | 4 × `button`. A press moves for 0.5 s (`MOVE_STEP_S`) with the moves the camera stops itself (`0x3c`–`0x3f`), then stops; presses run one after another. Enabled when DEVINFO reports pan and tilt; on firmware whose DEVINFO doesn't say, on models starting with a prefix in `MOVEMENT_MODEL_PREFIXES` (RM5764, RM5766); created disabled otherwise. | `0x1001` `0x3c`–`0x3f`, then `0x1001` stop (neither acked) | — |
+| Pan left / right, Tilt up / down | 4 × `button`. A press moves for 0.5 s (`MOVE_STEP_S`) with the run-until-stop controls (`1`/`2`/`3`/`6`), then stops; presses run one after another. Enabled when DEVINFO reports pan and tilt; on firmware whose DEVINFO doesn't say, on models starting with a prefix in `MOVEMENT_MODEL_PREFIXES` (RM5764, RM5766); created disabled otherwise. | `0x1001` `1`/`2`/`3`/`6`, then `0x1001` stop (neither acked) | — |
 | Alerts | `event` motion / sound / too_hot / too_cold | — | push `0x1fff` |
 | Motion, Sound | 2 × `binary_sensor`, auto-off after the notification interval + 15 s (min 30 s) | — | push `0x1fff` |
 | Speaker | `media_player`. Sources = the 10 lullabies; stop; volume 0–5 (5 = 1.0; the range is unconfirmed). Play / announce media (TTS, media sources, http(s) URLs) as talk-back, decoded as it plays (PyAV); `play_media` returns when the media has played, new media replaces old. Media stops a lullaby; an announcement restarts it afterwards. Sound alerts from either are tagged self-triggered. | Lullaby `0x735` (ack `0x736`); volume `0x731` word2; talk-back `0x32a`, `0x820`, `0x301`, `0x350`, AV server channel, stop `0x351` (`0x300` if the live view runs) | `0x734 @4`, `@20`; push `0x7ac` sub 1, `0x14` |
@@ -118,9 +118,12 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
 - The night-light kind is settled once per setup. On an untested model without the colour light, a
   `0x7a0` that times out (rather than being ignored) at setup leaves the camera with no light entity until
   the entry is reloaded.
-- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, with controls `1`/`2`/`3`/`6`; the
-  `0x3c`–`0x3f` moves the buttons now send haven't been run on a camera yet (how far one goes in 0.5 s,
-  and whether the camera stops it sooner by itself). The RM5754HD has no motor: it accepts `0x1001`
+- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, with controls `1`/`2`/`3`/`6`: 0.5 s moves
+  the picture about a fifth of its width, consistently. The buttons don't use the self-stopping
+  `0x3c`–`0x3f`: with a stop after 0.5 s, one user found their moves unpredictable and mostly too long, and
+  their speed and distance are unknown (kit `30`). The trade-off: a `1`/`2`/`3`/`6` move whose stop is lost
+  has no timer on the camera to end it. `tools/ptz_lab/` is the toolkit for working out the `0x3c`–`0x3f`
+  behaviour on a camera. The RM5754HD has no motor: it accepts `0x1001`
   silently, and its DEVINFO says so, so its buttons are created disabled. Also unknown: whether the
   motor stops by itself at the end of its travel or when a session ends mid-movement, and whether a
   movement disturbs the live view. With one session streaming and a second one moving the camera, the

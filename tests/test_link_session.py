@@ -206,7 +206,7 @@ def test_set_emits_ack_and_push(conn):
 def test_move_sends_the_direction_then_stop(conn):
     mod, s, _, _ = conn
     s.move(ops.Move.LEFT, 0.01)
-    assert mod.camera.moves == [(0x3C, 4), (0, 0)]
+    assert mod.camera.moves == [(3, 4), (0, 0)]
 
 
 def test_move_stops_the_camera_when_the_wait_is_interrupted(conn, monkeypatch):
@@ -218,7 +218,7 @@ def test_move_stops_the_camera_when_the_wait_is_interrupted(conn, monkeypatch):
     monkeypatch.setattr("vtech_lan.session.time", types.SimpleNamespace(**{**vars(time), "sleep": interrupted}))
     with pytest.raises(RuntimeError, match="interrupted"):
         s.move(ops.Move.UP, 5)
-    assert mod.camera.moves == [(0x3E, 4), (0, 0)]
+    assert mod.camera.moves == [(1, 4), (0, 0)]
 
 
 def test_moves_run_one_after_another(conn):
@@ -228,15 +228,8 @@ def test_moves_run_one_after_another(conn):
         t.start()
     for t in threads:
         t.join()
-    assert sorted(mod.camera.moves[0::2]) == [(0x3C, 4), (0x3D, 4)]
+    assert sorted(mod.camera.moves[0::2]) == [(3, 4), (6, 4)]
     assert mod.camera.moves[1::2] == [(0, 0), (0, 0)]
-
-
-def test_a_long_move_repeats_before_the_camera_stops_itself(conn):
-    mod, s, _, _ = conn
-    s.move(ops.Move.DOWN, ops.MOVE_HOLD_S * 1.2)
-    *holds, stop = mod.camera.moves
-    assert len(holds) >= 2 and set(holds) == {(0x3F, 4)} and stop == (0, 0)
 
 
 def test_timeout_leaves_session_usable(conn):

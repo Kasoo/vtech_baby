@@ -115,18 +115,13 @@ class Move(enum.IntEnum):
 
 
 class HoldMove(enum.IntEnum):
-    """0x1001 control byte: a move the camera stops itself MOVE_HOLD_S after the last one. Another while it
-    moves extends it; STOP ends it sooner. Unconfirmed on a camera: only Move's codes have been run."""
+    """0x1001 control byte: a move that also ends by itself 1.5 s after the last one the camera accepted.
+    The integration doesn't send these: how far one goes in a given time is unknown (kit 30, "Pan / tilt")."""
     LEFT = 0x3C
     RIGHT = 0x3D
     UP = 0x3E
     DOWN = 0x3F
 
-
-HOLD_MOVE = {Move.UP: HoldMove.UP, Move.DOWN: HoldMove.DOWN, Move.LEFT: HoldMove.LEFT, Move.RIGHT: HoldMove.RIGHT}
-
-#: How long the camera keeps moving after the last HoldMove.
-MOVE_HOLD_S = 1.5
 
 #: 0x1001 speed byte. The camera ignores it.
 MOVE_SPEED = 4
