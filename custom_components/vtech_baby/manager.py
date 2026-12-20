@@ -37,6 +37,7 @@ from .const import (
     CONF_UID,
     DOMAIN,
     ENHANCED_RETRY_S,
+    ENHANCED_TESTED_MODELS,
     ENHANCED_VERIFY_S,
     ISSUE_ENHANCED_AVAILABLE,
     ISSUE_ENHANCED_FAILED,
@@ -55,7 +56,6 @@ from .const import (
     RECOVERY_URL,
     SELF_TRIGGER_S,
     SIGNAL_EVENT,
-    TESTED_MODELS,
     UNREAD_REREAD_S,
 )
 from .vtech_lan import ops, provision
@@ -231,11 +231,11 @@ def read_fields(session: LinkSession, fields: Sequence[str]) -> tuple[dict[str, 
 
 def night_light_kind(st: CameraState) -> str:
     """Which night-light the camera has: a colour one if DEVINFO says so; the preset one if it answered its
-    GET or is a tested model; else none."""
+    GET; else none."""
     dev = st.devinfo
     if dev is not None and dev.rgb_night_light:
         return NIGHT_LIGHT_RGB
-    if st.night_light is not None or (dev is not None and dev.model.strip().upper() in TESTED_MODELS):
+    if st.night_light is not None:
         return NIGHT_LIGHT_PRESET
     return NIGHT_LIGHT_NONE
 
@@ -652,9 +652,9 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
 
     @property
     def enhanced_supported(self) -> bool:
-        """A tested model whose firmware supports enhanced security: the switch is offered."""
+        """A model the switch has been tried on, whose DEVINFO says its firmware supports it."""
         dev = self.session.devinfo if self.session is not None else None
-        return dev is not None and dev.model.strip().upper() in TESTED_MODELS and dev.enhanced is True
+        return dev is not None and dev.model.strip().upper() in ENHANCED_TESTED_MODELS and dev.enhanced is True
 
     @callback
     def _update_security_issues(self, session: LinkSession) -> None:

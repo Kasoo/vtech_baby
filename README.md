@@ -38,7 +38,7 @@ the same camera firmware, so a result on one carries across to the others.
 | **RM5754HD** | 5″ · fixed | RM5754 · v4.2.5.9 | RM5754 (5″) | ✅ works | author |
 | **RM5764HD** (HDV2 / V2) | 5″ · pan-tilt | RM5764 · v4.2.5.9 | RM5754 (5″) | ✅ works | users [#2], [#7] |
 | **RM7754HD** (HDV2) | 7″ · fixed | unknown | RM7754 (7″) | 🟡 likely | — |
-| **RM7764HD** (-2HD) | 7″ · pan-tilt | unknown | RM7754 (7″) | 🟡 partial | user [#9] |
+| **RM7764HD** (-2HD) | 7″ · pan-tilt | unknown | RM7754 (7″) | ✅ works | user [#9] |
 
 ### Baby Plus — *MyVTech Baby Plus* app
 

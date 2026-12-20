@@ -182,7 +182,7 @@ async def test_untested_model_warns_then_adds(hass: HomeAssistant, fake):
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "untested_model"
     placeholders = r["description_placeholders"]
-    assert {k: placeholders[k] for k in ("model", "tested")} == {"model": "BM9999", "tested": "VTech RM5754HD"}
+    assert placeholders["model"] == "BM9999"
     assert "outcome: untested_model" in placeholders["report"]
     assert "camera: model BM9999" in placeholders["report"]
     assert UID not in placeholders["report"]

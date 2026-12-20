@@ -64,7 +64,7 @@ and the known issues.
 | Entity | Platform | Write | Read / state |
 |---|---|---|---|
 | Night-light (colour) | `light`, RGB, on a camera whose DEVINFO reports a colour night-light. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. Untested on a camera. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
-| Night-light | `light` on a camera that answered `0x7a0` at setup, or a tested model; none on a camera with neither light (`manager.night_light_kind`, settled once per setup; the full reads then skip the light it doesn't have). Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
+| Night-light | `light` on a camera that answered `0x7a0` at setup, or whose DEVINFO has the colour light; none on a camera with neither light (`manager.night_light_kind`, settled once per setup; the full reads then skip the light it doesn't have). Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
 | Status LED | `switch` (wire flag inverted: 1 = off) | `0x711` (ack `0x712`) | `0x709 → 0x710`; push `0x7ac` sub 8 |
 | Night vision | `select` Auto / On / Off | `0x715` (ack `0x716`) | `0x713` |
 | Night vision active | `binary_sensor` | — | push `0x785` |
@@ -115,7 +115,7 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
 
 - The colour night-light's state is read at connect and after a write only: whether the camera pushes a
   change made on the handset is unknown, so one shows in HA after the next full re-read or reconnect.
-- The night-light kind is settled once per setup. On an untested model without the colour light, a
+- The night-light kind is settled once per setup. On a camera without the colour light, a
   `0x7a0` that times out (rather than being ignored) at setup leaves the camera with no light entity until
   the entry is reloaded.
 - Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, with controls `1`/`2`/`3`/`6`: 0.5 s moves

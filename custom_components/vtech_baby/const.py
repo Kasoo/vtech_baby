@@ -34,10 +34,14 @@ CREDENTIALS_URL = "https://github.com/Kasoo/vtech_baby/blob/main/CREDENTIALS.md"
 COMPATIBILITY_URL = "https://github.com/Kasoo/vtech_baby/blob/main/COMPATIBILITY.md"
 ISSUES_URL = "https://github.com/Kasoo/vtech_baby/issues/new"
 
-# DEVINFO models this integration has been tested with: the RM5754HD reports "RM5754". Setup
-# warns about any other (config_flow, step "untested_model").
-TESTED_MODELS = frozenset({"RM5754"})
-TESTED_PRODUCT = "VTech RM5754HD"
+# DEVINFO models reported to work: setup warns about any other (config_flow, step "untested_model").
+# The 7" kits' cameras may report the 5" model of the same camera form, so RM7754 and RM7764 may never
+# appear; they are listed because their parent units run the same firmware as the 5" ones.
+TESTED_MODELS = frozenset({"RM5754", "RM5764", "RM7754", "RM7764"})
+
+# DEVINFO models the enhanced-security switch has been tried on live. Any other camera is asked whether it
+# has run in enhanced mode before, because a failed switch locks the camera out.
+ENHANCED_TESTED_MODELS = frozenset({"RM5754"})
 
 # Prefixes of the DEVINFO models that pan and tilt, for firmware whose DEVINFO doesn't say (DevInfo.pan_tilt
 # is None). RM5764 is confirmed on a camera, RM5766 not yet. The camera acks neither a movement nor an unsupported opcode, so support can't be probed: on

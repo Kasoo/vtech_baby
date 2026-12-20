@@ -34,7 +34,6 @@ from .const import (
     DOMAIN,
     ISSUES_URL,
     TESTED_MODELS,
-    TESTED_PRODUCT,
 )
 from .enhanced import EnhancedSteps, can_offer
 from .manager import SetupError, async_load, async_probe
@@ -197,8 +196,7 @@ class VtechBabyConfigFlow(EnhancedSteps, ConfigFlow, domain=DOMAIN):
         await self._async_set_report({"base": "untested_model"})
         return self.async_show_form(step_id="untested_model", data_schema=vol.Schema({}),
                                     description_placeholders={"report": self._report,
-                                                              "model": self._model or "unknown",
-                                                              "tested": TESTED_PRODUCT})
+                                                              "model": self._model or "unknown"})
 
     # Reauth (the camera rejected the stored credentials) and reconfigure (on demand): new credentials for
     # the same camera, from a QR or typed
