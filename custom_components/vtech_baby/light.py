@@ -1,4 +1,4 @@
-"""Light: the night-light. Cameras with a colour night-light get an RGB light (0x7d4); the others a
+"""Light: the night-light. A camera with a colour night-light gets an RGB light (0x7d4); one with presets a
 colour-temperature light limited to the camera's warm presets, described below.
 
 The preset camera takes a preset (0x7a2: off / yellow / orange / red) and has no brightness. The light spans

@@ -34,7 +34,6 @@ The feature is opt-in, so the integration offers it in two places and never acts
 1. **A Repairs issue, `enhanced_available` (one per entry, fixable, severity WARNING, not persistent).**
    The manager raises it after a connect when all of these hold:
    - the session connected plain;
-   - the model is a tested one (`TESTED_MODELS`);
    - the camera's DEVINFO reports enhanced support (`@52` bit 0, `DevInfo.enhanced`).
 
    It is the proactive offer. A fixable issue has no description of its own: the fix flow's first screen
@@ -61,7 +60,7 @@ nothing reaches the camera before the last one.
 1. **`enhanced`** (the intro). It explains what enhanced adds, that it applies to the handset too, and
    that it is one way. It gives the recovery procedure (below) in full **before** any choice. It aborts with `enhanced_not_connected`
    or `enhanced_already` when the camera isn't connected, or isn't plain.
-2. **`enhanced_camera`**, only on a model that isn't a tested one, or when DEVINFO is too short to say. A
+2. **`enhanced_camera`**, only when DEVINFO is too short to say. A
    checkbox reads "This camera has run in enhanced mode before". Left unticked, the flow aborts with
    `enhanced_camera_unsupported`. A camera whose DEVINFO says it has no enhanced mode gets neither the
    Repairs offer nor the Reconfigure menu entry (`can_offer`); a flow that reaches the steps anyway aborts with

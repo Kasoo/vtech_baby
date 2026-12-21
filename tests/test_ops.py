@@ -85,21 +85,21 @@ def test_devinfo():
 def test_devinfo_without_capability_bytes():
     d = ops.DEVINFO.dec(devinfo_reply(b"")[:36])
     assert d == ops.DevInfo("RM5754", "vtech", "4.2.5.9")
-    assert (d.pan_tilt, d.rgb_night_light, d.enhanced) == (None, None, None)
+    assert (d.pan_tilt, d.enhanced) == (None, None)
 
 
-@pytest.mark.parametrize(("trailer", "pan_tilt", "rgb", "enhanced"), [
-    ("0001b6f08100c800", False, False, True),     # fixed camera, three-colour light
-    ("0001a6f88100c900", True, False, True),      # pan and tilt, no light
-    ("0001a6fa8100e700", True, True, True),       # pan and tilt, colour light
-    ("0001a6f28100ef00", False, True, True),      # fixed camera, colour light
-    ("0001b6f08000c800", False, False, False),    # firmware without enhanced security
-    ("0001a6100000c900", None, None, False),      # older firmware: no feature bits in @51
-    ("0001b6640000e700", None, None, False),
+@pytest.mark.parametrize(("trailer", "pan_tilt", "enhanced"), [
+    ("0001b6f08100c800", False, True),     # fixed camera, three-colour light
+    ("0001a6f88100c900", True, True),      # pan and tilt, no light
+    ("0001a6fa8100e700", True, True),       # pan and tilt, colour light
+    ("0001a6f28100ef00", False, True),      # fixed camera, colour light
+    ("0001b6f08000c800", False, False),    # firmware without enhanced security
+    ("0001a6100000c900", None, False),      # older firmware: no feature bits in @51
+    ("0001b6640000e700", None, False),
 ])
-def test_devinfo_capabilities(trailer, pan_tilt, rgb, enhanced):
+def test_devinfo_capabilities(trailer, pan_tilt, enhanced):
     d = ops.DEVINFO.dec(devinfo_reply(bytes.fromhex(trailer)))
-    assert (d.pan_tilt, d.rgb_night_light, d.enhanced) == (pan_tilt, rgb, enhanced)
+    assert (d.pan_tilt, d.enhanced) == (pan_tilt, enhanced)
 
 
 def test_wifi_status():

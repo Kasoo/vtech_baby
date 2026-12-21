@@ -355,7 +355,8 @@ class SessionBase:
             )
 
     def move(self, direction: ops.Move, seconds: float) -> None:
-        """Pan or tilt for `seconds`, then stop. Neither command is acked."""
+        """Pan or tilt one step, then send a stop after `seconds`. The camera ends the step by itself after about
+        0.25 s; a stop sent sooner makes its length unpredictable. Neither command is acked."""
         with self._move_lock:
             self.send(ops.PTZ_COMMAND, ops.Move(direction))
             try:

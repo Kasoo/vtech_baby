@@ -83,8 +83,8 @@ class EnhancedSteps:
                                     description_placeholders=self._placeholders())
 
     async def async_step_enhanced_camera(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """A model the switch hasn't been tried on, or firmware that doesn't say whether it supports it: only
-        a camera known to have run enhanced goes on."""
+        """Firmware that doesn't say whether it supports the switch: only a camera known to have run enhanced
+        goes on."""
         if user_input is not None:
             if not user_input["prior_enhanced"]:
                 return self._enhanced_finish("enhanced_camera_unsupported")

@@ -5,7 +5,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import MOVE_STEP_S, MOVEMENT_MODEL_PREFIXES
+from .const import MOVE_STEP_S
 from .entity import VtechEntity
 from .manager import CameraManager
 from .vtech_lan import ops
@@ -17,10 +17,9 @@ MOVES: tuple[tuple[str, ops.Move], ...] = (
 
 
 def moves(dev: ops.DevInfo | None) -> bool:
-    """Whether the camera pans and tilts: as its DEVINFO says, or by model on firmware that doesn't say."""
-    if dev is not None and dev.pan_tilt is not None:
-        return dev.pan_tilt
-    return (dev.model if dev else "").strip().upper().startswith(MOVEMENT_MODEL_PREFIXES)
+    """Whether the camera's DEVINFO says it pans and tilts. The camera acks neither a movement nor an
+    unsupported opcode, so this can't be probed: on any other camera the buttons are created disabled."""
+    return dev is not None and dev.pan_tilt is True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:

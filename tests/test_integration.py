@@ -193,6 +193,15 @@ async def test_untested_model_warns_then_adds(hass: HomeAssistant, fake):
     await unload(hass, r["result"])
 
 
+async def test_a_model_reported_to_work_is_added_without_a_warning(hass: HomeAssistant, fake):
+    fake.camera.model = b"RM5764V2"
+    r = await start(hass)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_QR: QR})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    await unload(hass, r["result"])
+
+
 async def test_module_load_failure_is_reported(hass: HomeAssistant):
     def broken(client):
         raise mgr.SetupError("can't load the module")
@@ -757,9 +766,9 @@ async def test_night_light(hass: HomeAssistant, fake):
 
 
 async def test_colour_night_light(hass: HomeAssistant, fake):
-    """A camera whose DEVINFO reports a colour night-light gets an RGB light on 0x7d4."""
+    """A camera that answers 0x7c6 and not 0x7a0 gets an RGB light on 0x7d4, whatever its DEVINFO says."""
     cam = fake.camera
-    cam.model, cam.trailer, cam.rgb = b"RM5766", bytes.fromhex("0001a6fa8100e700"), [0, 0, 0, 0]
+    cam.model, cam.trailer, cam.rgb = b"RM5766", bytes.fromhex("0001b6640000e700"), [0, 0, 0, 0]
     cam.silent.add(0x7A0)                                                # no preset light
     entry = await setup_entry(hass)
     eid = f"light.{P}_night_light"
@@ -780,20 +789,22 @@ async def test_colour_night_light(hass: HomeAssistant, fake):
 
 
 async def test_no_night_light(hass: HomeAssistant, fake):
-    """A camera that reports no colour light and doesn't answer 0x7a0 gets no light, and isn't asked again."""
+    """A camera that answers neither night-light GET gets no light, though its DEVINFO claims a colour one, and
+    isn't asked again."""
     cam = fake.camera
-    cam.model, cam.trailer = b"RM5764", PAN_TILT
+    cam.model, cam.trailer = b"RM5766", bytes.fromhex("0001a6fa8100e700")
     cam.silent.add(0x7A0)
     from homeassistant.helpers import entity_registry as er
     reg = er.async_get(hass)
     old = reg.async_get_or_create("light", DOMAIN, f"{UID}_night_light")    # from an earlier version
     entry = await setup_entry(hass)
+    assert 0x7A0 in cam.received and 0x7C6 in cam.received
     assert hass.states.get(f"light.{P}_night_light") is None and reg.async_get(old.entity_id) is None
     assert entry.runtime_data.night_light_kind == "none"
-    assert entry.runtime_data._unread_reread is None                     # the timed-out GET isn't retried
+    assert entry.runtime_data._unread_reread is None                     # the timed-out GETs aren't retried
     cam.received.clear()
     await entry.runtime_data.async_refresh()                             # a full re-read
-    assert 0x733 in cam.received and 0x7A0 not in cam.received
+    assert 0x733 in cam.received and not {0x7A0, 0x7C6} & set(cam.received)
     await unload(hass, entry)
 
 
@@ -1539,9 +1550,19 @@ async def test_firmware_without_enhanced_security_is_not_offered_the_switch(hass
     await unload(hass, entry)
 
 
-async def test_an_untested_model_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):
+async def test_any_model_whose_firmware_supports_enhanced_security_is_offered_the_switch(hass: HomeAssistant, fake):
     fake.camera.model = b"RM5766"
     entry = await plain_entry(hass, fake)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is not None
+    r = await configure(hass, await reconfigure_to_enhanced(hass, entry), {})
+    assert r["step_id"] == "enhanced_parent"
+    await unload(hass, entry)
+
+
+async def test_firmware_that_does_not_say_needs_the_owner_to_vouch_for_the_camera(hass: HomeAssistant, fake):
+    fake.camera.trailer = b""
+    entry = await plain_entry(hass, fake)
+    assert issue(hass, ISSUE_ENHANCED_AVAILABLE, entry) is None
     r = await entry.start_reconfigure_flow(hass)
     r = await configure(hass, r, {"next_step_id": "enhanced"})
     r = await configure(hass, r, {})
@@ -1775,7 +1796,7 @@ async def test_movement_buttons_move_one_step_then_stop(hass: HomeAssistant, fak
     await unload(hass, entry)
 
 
-async def test_movement_buttons_are_disabled_on_a_model_not_known_to_move(hass: HomeAssistant, fake):
+async def test_movement_buttons_are_disabled_unless_devinfo_reports_movement(hass: HomeAssistant, fake):
     from homeassistant.helpers import entity_registry as er
     entry = await setup_entry(hass)
     reg = er.async_get(hass)
@@ -1791,11 +1812,10 @@ async def test_movement_buttons_are_disabled_on_a_model_not_known_to_move(hass: 
     ("RM5754", "0001a6f88100c900", True),         # DEVINFO says pan-tilt, whatever the model
     ("RM5764", "0001b6f08100c800", False),        # DEVINFO says fixed
     ("RM5756", "0001a6f28100ef00", False),
-    # Firmware whose DEVINFO doesn't say: by model.
-    ("RM5764", "0001a6100000c900", True), ("RM5764V2", "", True), (" rm5764hd ", "", True),
-    ("RM5766", "0001b6640000e700", True), ("RM5754", "", False), ("RM576", "", False), ("", "", False),
+    # Firmware whose DEVINFO doesn't say.
+    ("RM5764", "0001a6100000c900", False), ("RM5766", "0001b6640000e700", False), ("RM5764V2", "", False),
 ])
-def test_movement_follows_devinfo_then_the_model(model, trailer, moves):
+def test_movement_follows_devinfo(model, trailer, moves):
     from custom_components.vtech_baby import button
     from custom_components.vtech_baby.vtech_lan import ops
     r = model.encode().ljust(16, b"\0") + bytes(16) + bytes(16) + bytes.fromhex(trailer)

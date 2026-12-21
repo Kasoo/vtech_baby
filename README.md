@@ -25,36 +25,65 @@ You get one device per camera with:
 ## Supported models
 
 The integration talks directly to the baby unit (camera), however we require the pairing QR from the parent
-unit so support for both is currently required. VTech's RM-series splits into two generations (each with its
-own app), plus the VM-series, which has not been investigated yet; within a generation several models share
-the same camera firmware, so a result on one carries across to the others.
+unit so support for both is currently required. VTech's RM-series comes in two generations, each with its
+own app. Many models exist in both, with the same number on the box: the app your guide tells you to install says which you have. Several models share the same
+camera firmware, so a result on one often carries across to the others.
+
+The features and the app are from VTech's quick start guides where we have one; a night-light of "none" means
+the guide doesn't mention one. Most of these models haven't been tried, so
+**if you have one, please [tell us](#other-models) how it goes**, working or not.
 
 **Outlook:** ✅ works · 🟡 likely / partial · 🔵 _(model)_ same camera firmware as that model · ⚪ unknown.
+**?** marks a guess from the model number.
 
-### Baby Pro — *MyVTech Baby Pro* app
+### Generation 1: *MyVTech Baby Pro* app
 
-| Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
-|---|---|---|---|---|---|
-| **RM5754HD** | 5″ · fixed | RM5754 · v4.2.5.9 | RM5754 (5″) | ✅ works | author |
-| **RM5764HD** (HDV2 / V2) | 5″ · pan-tilt | RM5764 · v4.2.5.9 | RM5754 (5″) | ✅ works | users [#2], [#7] |
-| **RM7754HD** (HDV2) | 7″ · fixed | unknown | RM7754 (7″) | 🟡 likely | — |
-| **RM7764HD** (-2HD) | 7″ · pan-tilt | unknown | RM7754 (7″) | ✅ works | user [#9] |
+| Model (variants) | Set | Night-light | Baby unit (camera) | Parent unit | Outlook | Tested |
+|---|---|---|---|---|---|---|
+| **RM5754HD** | 5″ · fixed | 3 colours | RM5754 · v4.2.5.9 | RM5754 (5″) | ✅ works | author |
+| **RM5764HD** | 5″ · pan-tilt | none | RM5764 · v4.2.5.9 | RM5754 (5″) | ✅ works | user [#2] |
+| **RM7754HD** | 7″ · fixed | unknown | unknown | RM7754 (7″) | 🟡 likely | — |
+| **RM7764HD** (-2HD) | 7″ · pan-tilt | none | unknown | RM7754 (7″) | ✅ works | user [#9] ¹ |
+| **RM5756HD** | 5″ · fixed | colour | RM5766 · v2.2.4.9 ² | RM5766 (5″) | 🔵 (RM5766) | — |
+| **RM5766HD** (-2HD) | 5″ · pan-tilt | colour | RM5766 · v2.2.4.9 ² | RM5766 (5″) | 🟡 likely | — |
+| **RM7756HD** (-2HD) | 7″ · fixed | colour | RM5766 · v2.2.4.9 ² | RM7766 (7″) | 🔵 (RM5766) | — |
+| **RM7766HD** (-2HD) | 7″ · pan-tilt | colour | unknown | RM7766 (7″) | 🟡 likely: pairs | user [#3] ¹ |
+| **RM7767HD** | 7″ · pan-tilt | 3 colours | unknown | unknown | ⚪ unknown | — |
+| **RM7768HD** | 7″ touch screen · pan-tilt | colour | unknown | unknown | ⚪ unknown | — |
+| **RM2751** | 2.8″ · fixed | 10 colours | unknown | unknown | ⚪ unknown | — |
 
-### Baby Plus — *MyVTech Baby Plus* app
+### Generation 2: *MyVTech Baby Plus* app
 
-| Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
-|---|---|---|---|---|---|
-| **RM5756HD** | 5″ · fixed | RM5766 · v2.2.4.9 | RM5766 (5″) | 🔵 (RM5766) | — |
-| **RM5766HD** (V2) | 5″ · pan-tilt | RM5766 · v2.2.4.9 | RM5766 (5″) | 🟡 likely | user [#8] |
-| **RM7756HD** | 7″ · fixed | RM5766 · v2.2.4.9 | RM7766 (7″) | 🔵 (RM5766) | — |
-| **RM7766HD** (-2HD) | 7″ · pan-tilt | unknown | RM7766 (7″) | 🟡 likely | user [#3] |
+These may be sold as "Gen 2", "V2" or "HDV2".
+
+| Model (variants) | Set | Night-light | Baby unit (camera) | Parent unit | Outlook | Tested |
+|---|---|---|---|---|---|---|
+| **RM5754HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
+| **RM5755HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
+| **RM5756HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
+| **RM5764HD** Gen 2 (-2HD) | 5″ · pan-tilt | none | RM5764V2 · v2.1.1.7 | unknown | ✅ works | user [#7] |
+| **RM5766HD** Gen 2 (-2HD) | 5″ · pan-tilt | colour | RM5766V2 | unknown | 🟡 likely | user [#8] |
+| **RM7754HD** Gen 2 | 7″ · fixed ? | unknown | unknown | unknown | ⚪ unknown | — |
+| **RM7764HD** Gen 2 | 7″ · pan-tilt ? | none ? | unknown | unknown | 🟡 likely | — |
+| **RM7766HD** Gen 2 (-2HD) | 7″ · pan-tilt | colour | unknown | unknown | 🟡 likely | — |
+| **RM4761** | 3.5″ · pan-tilt | colour | unknown | unknown | ⚪ unknown | — |
+| **RM6767HD** | 5.5″ · pan-tilt | colour | unknown | unknown | ⚪ unknown | — |
+| **RM7787** | 7″ · fixed, over the cot | colour | unknown | unknown | ⚪ unknown | — |
+| **RM9752** | camera only · fixed | none | unknown | none | ⚪ unknown | — |
+| **RM9761** | camera only · pan-tilt | colour | unknown | none | ⚪ unknown | — |
 
 ### VM-series
+
+Not investigated yet.
 
 | Model (variants) | Set | Baby unit (camera) | Parent unit | Outlook | Tested |
 |---|---|---|---|---|---|
 | **VM901** (HD / -2HD / VM901C) | 5″ · pan-tilt | unknown | VM901 (5″) | ⚪ unknown | user [#4] |
 | **VM928HD** (-2HD) | pan-tilt | unknown | VM928 | ⚪ unknown | — |
+
+¹ The report doesn't say which generation, so it may belong to the other table.
+
+² We haven't confirmed which generation this firmware is for.
 
 [#2]: https://github.com/Kasoo/vtech_baby/issues/2
 [#3]: https://github.com/Kasoo/vtech_baby/issues/3
@@ -63,13 +92,12 @@ the same camera firmware, so a result on one carries across to the others.
 [#8]: https://github.com/Kasoo/vtech_baby/issues/8
 [#9]: https://github.com/Kasoo/vtech_baby/issues/9
 
-**What the model numbers encode.** An RM number reads as screen · camera · generation: the **first** digit is
-the parent screen (5 = 5″, 7 = 7″), the **third** is the camera (5 = fixed, 6 = pan-tilt), and the **last** is
-the generation (4 = Baby Pro, 6 = Baby Plus). So an RM**5**7**6**4 is a 5″ pan-tilt Baby Pro and its 7″ twin
-is the RM**7**7**6**4; the matching Baby Plus models end in 6 (RM5766 / RM7766).
+**What the model numbers encode.** In most RM numbers the **first** digit is the parent screen (5 = 5″, 7 = 7″)
+and the **third** is the camera (5 = fixed, 6 = pan-tilt). So an RM**5**7**6**4 is a 5″ pan-tilt set and its 7″
+twin is the RM**7**7**6**4. The number doesn't say which generation or app a set belongs to.
 
 Other VTech models may use different commands or secrets, and may work only partly or not at all. When you
-add a camera of any model but the RM5754HD, the integration warns you before you choose whether to add it.
+add a camera whose model isn't reported to work, the integration warns you before you choose whether to add it.
 See [Other models](#other-models) to try yours and report how it went.
 
 ## What you need

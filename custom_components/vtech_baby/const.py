@@ -37,17 +37,9 @@ ISSUES_URL = "https://github.com/Kasoo/vtech_baby/issues/new"
 # DEVINFO models reported to work: setup warns about any other (config_flow, step "untested_model").
 # The 7" kits' cameras may report the 5" model of the same camera form, so RM7754 and RM7764 may never
 # appear; they are listed because their parent units run the same firmware as the 5" ones.
-TESTED_MODELS = frozenset({"RM5754", "RM5764", "RM7754", "RM7764"})
+TESTED_MODELS = frozenset({"RM5754", "RM5764", "RM5764V2", "RM7754", "RM7764"})
 
-# DEVINFO models the enhanced-security switch has been tried on live. Any other camera is asked whether it
-# has run in enhanced mode before, because a failed switch locks the camera out.
-ENHANCED_TESTED_MODELS = frozenset({"RM5754"})
-
-# Prefixes of the DEVINFO models that pan and tilt, for firmware whose DEVINFO doesn't say (DevInfo.pan_tilt
-# is None). RM5764 is confirmed on a camera, RM5766 not yet. The camera acks neither a movement nor an unsupported opcode, so support can't be probed: on
-# any other such camera the movement buttons are created disabled.
-MOVEMENT_MODEL_PREFIXES = ("RM5764", "RM5766")
-MOVE_STEP_S = 0.5                       # how long one button press moves the camera
+MOVE_STEP_S = 0.5                       # wait before a button press's stop; longer than the camera's 0.25 s step
 
 # Repair issue ids
 ISSUE_RESTART_REQUIRED = "restart_required"   # a new module is installed; the loaded one runs until a restart

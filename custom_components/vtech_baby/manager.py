@@ -37,19 +37,17 @@ from .const import (
     CONF_UID,
     DOMAIN,
     ENHANCED_RETRY_S,
-    ENHANCED_TESTED_MODELS,
     ENHANCED_VERIFY_S,
     ISSUE_ENHANCED_AVAILABLE,
     ISSUE_ENHANCED_FAILED,
     ISSUE_PARENT_NOT_BACK,
     ISSUE_RESTART_REQUIRED,
     KEEPALIVE_S,
-    PARENT_CHECK_S,
-    WIFI_POLL_S,
-    PARENT_RECONNECT_S,
     NOTIFY_INTERVAL_S,
     PAIRING_MODE_GRACE_S,
     PAIRING_MODE_RETRY_S,
+    PARENT_CHECK_S,
+    PARENT_RECONNECT_S,
     QUALITY_REREAD_S,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
@@ -57,6 +55,7 @@ from .const import (
     SELF_TRIGGER_S,
     SIGNAL_EVENT,
     UNREAD_REREAD_S,
+    WIFI_POLL_S,
 )
 from .vtech_lan import ops, provision
 from .vtech_lan.audio import LiveAudio
@@ -229,34 +228,44 @@ def read_fields(session: LinkSession, fields: Sequence[str]) -> tuple[dict[str, 
     return values, unread
 
 
+_NIGHT_LIGHT_FIELDS = {NIGHT_LIGHT_PRESET: "night_light", NIGHT_LIGHT_RGB: "night_light_rgb"}
+
+
+def probe_night_light(session: LinkSession) -> dict[str, Any]:
+    """Read each kind of night-light until one answers, and return its field and value; empty if none
+    does. A camera ignores the GET of a light its firmware doesn't implement."""
+    getters = dict(_READS)
+    for field in _NIGHT_LIGHT_FIELDS.values():
+        try:
+            return {field: getattr(session, getters[field])()}
+        except (RequestTimeout, ProtocolError) as err:
+            _LOG.debug("%s: no answer from %s: %s", session.name, getters[field], err)
+    return {}
+
+
 def night_light_kind(st: CameraState) -> str:
-    """Which night-light the camera has: a colour one if DEVINFO says so; the preset one if it answered its
-    GET; else none."""
-    dev = st.devinfo
-    if dev is not None and dev.rgb_night_light:
-        return NIGHT_LIGHT_RGB
-    if st.night_light is not None:
-        return NIGHT_LIGHT_PRESET
-    return NIGHT_LIGHT_NONE
+    """Which night-light the camera has: the one that answered `probe_night_light`."""
+    return next((kind for kind, field in _NIGHT_LIGHT_FIELDS.items() if getattr(st, field) is not None),
+                NIGHT_LIGHT_NONE)
 
 
-def state_fields(devinfo: ops.DevInfo | None, kind: str | None = None) -> list[str]:
-    """The fields a full read GETs: only the night-light the camera has (by `kind`, or else by DEVINFO)."""
-    if kind is None:
-        kind = NIGHT_LIGHT_RGB if devinfo is not None and devinfo.rgb_night_light else NIGHT_LIGHT_PRESET
-    skip = {NIGHT_LIGHT_RGB: {"night_light"}, NIGHT_LIGHT_PRESET: {"night_light_rgb"}}.get(
-        kind, {"night_light", "night_light_rgb"})
+def state_fields(kind: str | None) -> list[str]:
+    """The fields a full read GETs, with only the night-light of this `kind`."""
+    skip = {field for k, field in _NIGHT_LIGHT_FIELDS.items() if k != kind}
     return [field for field, _ in _READS if field not in skip]
 
 
 def read_state(session: LinkSession, previous: CameraState | None = None, kind: str | None = None
                ) -> tuple[CameraState, list[str]]:
     """All GETs. Returns the state, and the fields a timeout left unread (`read_fields`). A failed read
-    keeps the previous value (None on a first read). `kind`: the night-light, once settled."""
+    keeps the previous value (None on a first read). `kind`: the night-light, once settled; until then the
+    camera is probed for it."""
     st = dataclasses.replace(previous) if previous is not None else CameraState()
     st.devinfo, st.connection_mode = session.devinfo, session.connection_mode()
     st.security_mode = "plain" if session.plain else "enhanced"
-    values, unread = read_fields(session, state_fields(session.devinfo, kind))
+    values, unread = read_fields(session, state_fields(kind))
+    if kind is None:
+        values |= probe_night_light(session)
     for field, value in values.items():
         setattr(st, field, value)
     if st.params is not None and st.temp_alert is not None:
@@ -389,7 +398,6 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         if self.night_light_kind is None:
             # Settled once per setup: the light platform creates the matching entity, or none.
             self.night_light_kind = night_light_kind(state)
-            unread = [f for f in unread if f in state_fields(state.devinfo, self.night_light_kind)]
         self.async_set_updated_data(state)
         self._update_security_issues(session)
         self._schedule_unread_reread(unread)
@@ -652,9 +660,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
 
     @property
     def enhanced_supported(self) -> bool:
-        """A model the switch has been tried on, whose DEVINFO says its firmware supports it."""
-        dev = self.session.devinfo if self.session is not None else None
-        return dev is not None and dev.model.strip().upper() in ENHANCED_TESTED_MODELS and dev.enhanced is True
+        """The camera's DEVINFO says its firmware supports enhanced security: the switch is offered."""
+        return self.enhanced_support is True
 
     @callback
     def _update_security_issues(self, session: LinkSession) -> None:

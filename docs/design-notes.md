@@ -35,9 +35,9 @@ and the known issues.
   derived from the same AV password. The manager then rewrites the entry in the mode that connected (and
   the authKey with it). A `-68` to an authKey connect is a wrong password and goes to reauth.
 - **Enhanced security is opt-in, offered and never applied unasked** (2026-12). Support is DEVINFO `@52`
-  bit 0, not a firmware version (version series differ between models). A supported camera of a tested
-  model connected plain gets a fixable Repairs issue; on another model the steps ask whether it has run
-  enhanced before. Ignoring it is the refusal, and it stays findable under
+  bit 0, not a firmware version (version series differ between models). A supported camera of any
+  model connected plain gets a fixable Repairs issue; if DEVINFO is too short to say, the steps ask whether it
+  has run enhanced before. The steps say that the switch has been tried only on the RM5754HD. Ignoring it is the refusal, and it stays findable under
   "Show ignored". The camera's Reconfigure menu offers the same steps. The steps show the recovery before
   any choice. A handset in use must be connected during the switch, so it holds the password the key
   derives from. Design, steps and outcomes: `enhanced-opt-in.md`.
@@ -63,8 +63,8 @@ and the known issues.
 
 | Entity | Platform | Write | Read / state |
 |---|---|---|---|
-| Night-light (colour) | `light`, RGB, on a camera whose DEVINFO reports a colour night-light. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. Untested on a camera. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
-| Night-light | `light` on a camera that answered `0x7a0` at setup, or whose DEVINFO has the colour light; none on a camera with neither light (`manager.night_light_kind`, settled once per setup; the full reads then skip the light it doesn't have). Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
+| Night-light (colour) | `light`, RGB, on a camera that answers `0x7c6` and not `0x7a0` at setup. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. Untested on a camera. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
+| Night-light | `light` on a camera that answers `0x7a0` at setup. The setup probes both lights with their GETs (`manager.probe_night_light`) and settles the kind once; a camera that answers neither has none. DEVINFO's colour-light bit isn't used, and there is no model list: the answer decides. Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
 | Status LED | `switch` (wire flag inverted: 1 = off) | `0x711` (ack `0x712`) | `0x709 → 0x710`; push `0x7ac` sub 8 |
 | Night vision | `select` Auto / On / Off | `0x715` (ack `0x716`) | `0x713` |
 | Night vision active | `binary_sensor` | — | push `0x785` |
@@ -81,7 +81,7 @@ and the known issues.
 | Sound sensitivity | `sensor`, read-only (set on the parent handset) | — | `0x734 @16`; re-read on `0x738` |
 | Notification interval | `select` Default / 1 / 3 / 5 / 10 / 30 min / Never | `0x790` | `0x792 → 0x793` |
 | Lullaby timer | `select` 15 / 30 / 60 min / Non-stop | `0x731` word1 | `0x734 @12`; push `0x7ac` sub 0x15 |
-| Pan left / right, Tilt up / down | 4 × `button`. A press moves for 0.5 s (`MOVE_STEP_S`) with the run-until-stop controls (`1`/`2`/`3`/`6`), then stops; presses run one after another. Enabled when DEVINFO reports pan and tilt; on firmware whose DEVINFO doesn't say, on models starting with a prefix in `MOVEMENT_MODEL_PREFIXES` (RM5764, RM5766); created disabled otherwise. | `0x1001` `1`/`2`/`3`/`6`, then `0x1001` stop (neither acked) | — |
+| Pan left / right, Tilt up / down | 4 × `button`. A press sends one short step (`1`/`2`/`3`/`6`), which the camera ends by itself after about 0.25 s, then a stop after 0.5 s (`MOVE_STEP_S`), which changes nothing by then; presses run one after another. Enabled when DEVINFO reports pan and tilt; created disabled otherwise, including on older firmware whose DEVINFO doesn't say. | `0x1001` `1`/`2`/`3`/`6`, then `0x1001` stop (neither acked) | — |
 | Alerts | `event` motion / sound / too_hot / too_cold | — | push `0x1fff` |
 | Motion, Sound | 2 × `binary_sensor`, auto-off after the notification interval + 15 s (min 30 s) | — | push `0x1fff` |
 | Speaker | `media_player`. Sources = the 10 lullabies; stop; volume 0–5 (5 = 1.0; the range is unconfirmed). Play / announce media (TTS, media sources, http(s) URLs) as talk-back, decoded as it plays (PyAV); `play_media` returns when the media has played, new media replaces old. Media stops a lullaby; an announcement restarts it afterwards. Sound alerts from either are tagged self-triggered. | Lullaby `0x735` (ack `0x736`); volume `0x731` word2; talk-back `0x32a`, `0x820`, `0x301`, `0x350`, AV server channel, stop `0x351` (`0x300` if the live view runs) | `0x734 @4`, `@20`; push `0x7ac` sub 1, `0x14` |
@@ -115,18 +115,17 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
 
 - The colour night-light's state is read at connect and after a write only: whether the camera pushes a
   change made on the handset is unknown, so one shows in HA after the next full re-read or reconnect.
-- The night-light kind is settled once per setup. On a camera without the colour light, a
-  `0x7a0` that times out (rather than being ignored) at setup leaves the camera with no light entity until
-  the entry is reloaded.
-- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, with controls `1`/`2`/`3`/`6`: 0.5 s moves
-  the picture about a fifth of its width, consistently. The buttons don't use the self-stopping
-  `0x3c`–`0x3f`: with a stop after 0.5 s, one user found their moves unpredictable and mostly too long, and
-  their speed and distance are unknown (kit `30`). The trade-off: a `1`/`2`/`3`/`6` move whose stop is lost
-  has no timer on the camera to end it. `tools/ptz_lab/` is the toolkit for working out the `0x3c`–`0x3f`
-  behaviour on a camera. The RM5754HD has no motor: it accepts `0x1001`
-  silently, and its DEVINFO says so, so its buttons are created disabled. Also unknown: whether the
-  motor stops by itself at the end of its travel or when a session ends mid-movement, and whether a
-  movement disturbs the live view. With one session streaming and a second one moving the camera, the
+- The night-light kind is settled once per setup, by which GET answers. If the camera doesn't answer for another
+  reason at that moment, it has no light entity until the entry is reloaded. Each unanswered probe adds a request
+  timeout to the setup. The probe shows what the firmware implements, not what is fitted, so a
+  camera whose firmware is shared with other models could get a light entity that does nothing.
+- Pan and tilt (`0x1001`) are confirmed on the RM5764V2 only, whose DEVINFO reports them. The buttons use
+  `1`/`2`/`3`/`6`, a short step the camera ends by itself after about 0.25 s. `0x3c`–`0x3f` run for about
+  1.5 s, and cutting either kind short with a stop is racy and gives unpredictable movement (kit `30`), so
+  `MOVE_STEP_S` must stay longer than the step. A `0x3c`–`0x3f` left to finish would suit a "large step"
+  control. `tools/ptz_lab/` measures all this on a camera. The RM5754HD has no motor: it accepts `0x1001`
+  silently, and its DEVINFO says so, so its buttons are created disabled. Also unknown: what the
+  motor does at the end of its travel, and whether a movement disturbs the live view. With one session streaming and a second one moving the camera, the
   first stopped bringing video for 10–25 s after three of ten movements; whether the cause is the
   movement or the second session hasn't been separated.
 

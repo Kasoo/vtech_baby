@@ -106,7 +106,8 @@ VOLUME_MIN, VOLUME_MAX = 0, 5
 
 
 class Move(enum.IntEnum):
-    """0x1001 control byte: a move that runs until STOP."""
+    """0x1001 control byte: a short step that the camera ends by itself after about 0.25 s. STOP cuts a move
+    short, by an unpredictable amount."""
     STOP = 0
     UP = 1
     DOWN = 2
@@ -115,8 +116,8 @@ class Move(enum.IntEnum):
 
 
 class HoldMove(enum.IntEnum):
-    """0x1001 control byte: a move that also ends by itself 1.5 s after the last one the camera accepted.
-    The integration doesn't send these: how far one goes in a given time is unknown (kit 30, "Pan / tilt")."""
+    """0x1001 control byte: a long move that the camera ends by itself after about 1.5 s. The integration
+    doesn't send these."""
     LEFT = 0x3C
     RIGHT = 0x3D
     UP = 0x3E
@@ -166,18 +167,13 @@ class DevInfo:
 
     @property
     def has_feature_bits(self) -> bool:
-        """@51 carries the pan-tilt and colour-light bits only when its bits 4-7 are all set."""
+        """@51 carries the pan-tilt bit only when its bits 4-7 are all set."""
         return self.features is not None and self.features & 0xF0 == 0xF0
 
     @property
     def pan_tilt(self) -> bool | None:
         """The camera pans and tilts (0x1001). None: the firmware doesn't say."""
         return bool(self.features & 0x08) if self.has_feature_bits else None   # type: ignore[operator]
-
-    @property
-    def rgb_night_light(self) -> bool | None:
-        """The night-light takes any colour (0x7d4). None: the firmware doesn't say."""
-        return bool(self.features & 0x02) if self.has_feature_bits else None   # type: ignore[operator]
 
     @property
     def enhanced(self) -> bool | None:
@@ -476,7 +472,7 @@ GET_NIGHT_LIGHT = Op(0x7A0, "IOTYPE_VTECH_RM_SERIES_GET_NIGHT_LIGHT_REQ", enc_ze
 # Wi-Fi diagnostics
 GET_WIFI_STATUS = Op(0x7A8, "GET_CAM_WIFI_STATUS", enc_zero4, reply=0x7A9, dec=dec_wifi_status)
 
-# Colour night-light (cameras whose DEVINFO reports rgb_night_light)
+# Colour night-light
 SET_NIGHT_LIGHT_RGB = Op(0x7D4, "IOTYPE_VTECH_RM_SERIES_SET_NIGHT_LIGHT_NEW_REQ",
                          lambda rgb: bytes([RGB_ON, *rgb]) + bytes(4) if any(rgb) else bytes(8),
                          reply=0x7D5, ok=_ack_byte0_is(1))
