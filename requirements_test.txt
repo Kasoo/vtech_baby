@@ -3,3 +3,4 @@ cryptography
 pytest-homeassistant-custom-component==0.13.375   # pins homeassistant==2026.10.4 (the release tested)
 av==19.0.0                                         # = HA stream component; the live view muxes with PyAV
 PyTurboJPEG==1.8.3                                 # = HA camera component (imported when the camera platform loads)
+habluetooth==7.1.2                                 # = HA core; the test plugin patches it, and newer versions break that

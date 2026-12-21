@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import sys
 import time
 
 import numpy as np
@@ -13,6 +14,7 @@ from fake_link import FakeLinkModule
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location("ptz_lab", os.path.join(ROOT, "tools", "ptz_lab", "ptz_lab.py"))
 lab = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = lab                       # @dataclass looks its module up here
 _spec.loader.exec_module(lab)
 
 
