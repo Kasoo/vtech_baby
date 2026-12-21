@@ -84,7 +84,102 @@ On-camera recording store (SD-card models).
 | `0x800` | `..._SET_EVENT_FAVOURITE_STATUS_BY_ID` | — | `id`, `isFavorite` | Marks an event as a favourite. |
 | `0x802` | name not known (the pair of `0x800`) | — | `id`, `isRead` | Marks an event as read. |
 | `0x80a` | `..._GET_THUMBNAIL_BY_ID_REQ` | — | `id` | Fetches an event's thumbnail. |
-| (number not known) | `..._GET_EVENT_LIST_BY_TIME_REQ` | — | `eventType`, `isFavourite`, `isRead`, `start`, `end`, `maxNo`, flags | Lists events in a time range. The characterised listing is `0x788` (`30-opcode-reference.md`). |
+| `0x804` (extended: `0x80c`) | `IOTYPE_VTECH_GET_EVENT_LIST_BY_TIME_REQ` (extended `..._EX_REQ`) | `0x806` (`0x80e`) | `eventType`, `isFavourite`, `isRead`, `start`, `end`, `maxNo`, flags | Lists events in a time range (the reply arrives as an indication, not request + 1). Another characterised listing is `0x788` (`30-opcode-reference.md`). |
+| `0x807` | `IOTYPE_VTECH_DELETE_EVENT_BY_ID_REQ` | `0x808` | event ids | Deletes events by id. **Destructive.** |
+| `0x81a` | `IOTYPE_VTECH_SET_EVENT_PLAYBACK_TIME_REQ` | `0x81b` | `time`, `index` | Seeks within a stored event. |
+| `0x81c` | `IOTYPE_VTECH_PLAYBACK_CTRL_REQ` | — (playback streams as `0x81e`/`0x81f` indications) | `time`, `cmd` | Controls playback (play/pause/skip). |
+
+## Pan / tilt parking
+
+For pan-tilt cameras whose `DEVINFO` reports a parking position (`70-device-info.md`, `@50` bit 6;
+unconfirmed). Pan/tilt
+itself is `0x1001` (`30-opcode-reference.md`, `35-other-model-opcodes.md`).
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x7d8` | `IOTYPE_VTECH_RM_SERIES_SET_PARKING_REQ` | `0x7d9` | `parking` (on/off) | Turns parking on or off. **State-changing (may move the camera).** |
+| `0x7da` | `IOTYPE_VTECH_RM_SERIES_GET_PARKING_REQ` | `0x7db` | req 4B `0`; reply layout not characterised | Reads the parking state. |
+
+## Colour night vision preview
+
+Some models have colour night vision as well as infrared black-and-white, using the night-light to light the
+room. These opcodes appear to switch that light on for a short time as a preview (unconfirmed). They carry no
+colour, and are separate from the night-light opcodes (`35-other-model-opcodes.md`).
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x856` | `IOTYPE_VTECH_SET_COLOR_NIGHT_MODE_PREVIEW_REQ` | `0x857` | `status`, `level` | Starts or stops the preview. **State-changing (may light the LED).** |
+| `0x858` | `IOTYPE_VTECH_GET_COLOR_NIGHT_MODE_PREVIEW_REQ` | `0x859` | req 4B `0`; reply `status`, `level`, `timer` | Reads the preview state. |
+| `0x860` | `IOTYPE_VTECH_COLOR_NIGHT_MODE_PREVIEW_NOTIFY` | — | `status`, `level`, `timer` | Camera-pushed preview state. |
+
+## Humidity alerting
+
+The humidity reading is `0x7e0` (above). These read/set the humidity-alert thresholds and push changes, on
+humidity-capable models.
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x7f2` | `IOTYPE_VTECH_RM_SERIES_GET_HUMIDITY_SETTING_REQ` | `0x7f3` | req 4B `0`; reply `alertOn`, `maxHumidity`, `minHumidity` | Reads the humidity-alert setting. |
+| `0x7f4` | `IOTYPE_VTECH_RM_SERIES_SET_HUMIDITY_SETTING_REQ` | `0x7f5` | `alertOn`, `maxHumidity`, `minHumidity` | Sets it. **State-changing.** |
+| `0x7e2` | `IOTYPE_VTECH_RM_SERIES_HUMIDITY_NOTIFY` | — | humidity (layout not characterised) | Camera-pushed humidity change. |
+
+## Sleep profile
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x7e5` | `IOTYPE_VTECH_RM_SERIES_SET_SLEEP_PROFILE_REQ` | `0x7e6` | `enabled`, `value` (further layout not characterised) | Sets a sleep profile. **State-changing.** |
+| `0x7e7` | `IOTYPE_VTECH_RM_SERIES_GET_SLEEP_PROFILE_REQ` | `0x7e8` | req `index`; reply not characterised | Reads it. |
+
+## Identity (read-only)
+
+| Request | Name | Reply | Payload | What it reports |
+|---|---|---|---|---|
+| `0x7e9` | `IOTYPE_VTECH_RM_SERIES_GET_DEVICE_NAME_REQ` | `0x7ea` | req 4B `0`; reply `deviceName` | The camera's display name (set with `0x721`). |
+| `0x7eb` | `IOTYPE_VTECH_RM_SERIES_GET_VTECH_ID_REQ` | `0x7ec` | req 4B `0`; reply `vtechId` | The camera's VTech ID, expected to be the device identifier in a version-5 pairing QR (type `6`, `05-provisioning.md`). |
+
+## Siren (siren-equipped models)
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x743` | `IOTYPE_VTECH_GET_SIREN_REQ` | `0x744` | not characterised | Reads the siren state. |
+| `0x745` | `IOTYPE_VTECH_SET_SIREN_REQ` | `0x746` | not characterised | Turns the siren on/off. **Makes sound — owner present.** |
+| `0x747` | `IOTYPE_VTECH_GET_SIRENVOLUMELEVEL_REQ` | `0x748` | not characterised | Reads the siren volume. |
+| `0x749` | `IOTYPE_VTECH_SET_SIRENVOLUMELEVEL_REQ` | `0x750` | not characterised | Sets the siren volume. (Reply is `0x750`, not request + 1.) |
+
+## Schedules
+
+Separate from the mode-settings schedule (`0x769`/`0x770` above).
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x751` | `IOTYPE_VTECH_GET_SCHEDULESTATUS_REQ` | `0x752` | not characterised | Reads the schedule on/off status. |
+| `0x753` | `IOTYPE_VTECH_SET_SCHEDULESTATUS_REQ` | `0x754` | not characterised | Sets it. |
+| `0x755` | `IOTYPE_VTECH_GET_MOTIONDETECTIONSCHEDULE_REQ` | `0x756` | not characterised | Reads the motion-detection schedule. |
+| `0x757` | `IOTYPE_VTECH_SET_MOTIONDETECTIONSCHEDULE_REQ` | `0x758` | not characterised | Sets it. |
+| `0x771` | `IOTYPE_VTECH_SET_SCHEDULE_REQ` | `0x772` | not characterised | Sets a schedule. |
+| `0x773` | `IOTYPE_VTECH_GET_SCHEDULE_REQ` | `0x774` | not characterised | Reads it. |
+
+## Capability query
+
+| Request | Name | Reply | Payload | What it reports |
+|---|---|---|---|---|
+| `0x852` | `IOTYPE_VTECH_RM_SERIES_GET_BU_CAPABILITY_REQ` | `0x853` | req 4B `0`; reply = boolean flags `cloudKvsUpload`, `customStreamQuality`, `eventListEx`, `eventVideoDownload`, `motionDetectZoneEx`, `oldestRecordTimeWithVideo`, `queryDatabaseId`, `timelinePlayPause`, `timelineSkip`, `userHeight`, and a `cloudRecordingVersion` integer (field order/sizes not characterised) | Finer baby-unit capabilities beyond the `DEVINFO` flags. `DEVINFO` `@53` bit 0 marks a camera that answers this (`70-device-info.md`; unconfirmed). |
+
+## Breathing-sensor accessory (breathing-monitor models)
+
+A Bluetooth breathing-sensor accessory pairs to the camera and reports over the session. The motion/rate
+path is named:
+
+| Request | Name | Reply | Payload | What it does |
+|---|---|---|---|---|
+| `0x876` | `IOTYPE_VTECH_BREATHING_MOTION_SWITCH_REQ` | `0x877` | `on`, `alert` | Enables breathing-motion monitoring and its alert. **State-changing.** |
+| `0x879` | `IOTYPE_VTECH_BREATHING_MOTION_GET_REQ` | `0x880` | req; reply = motion state (layout not characterised; reply is `0x880`, not request + 1) | Reads the breathing-motion state. |
+| `0x878` | `IOTYPE_VTECH_BREATHING_MOTION_SWITCH_TO_APP_NOTIFY` | — | not characterised | Camera-pushed switch state. |
+| `0x941` | `IOTYPE_VTECH_BREATHRATE_NOTIFY` | — | breathing rate and status (layout not characterised) | Camera-pushed breathing rate. |
+
+A further group, `0x828`–`0x844`, manages the paired Bluetooth device (device list, pairing, per-device
+breathing- and rollover-alert settings, with per-parent-unit variants). These opcodes' **names are unknown**
+and they are not characterised; the range is noted here only so it is accounted for.
 
 ## Names for opcodes specified elsewhere
 

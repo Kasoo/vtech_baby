@@ -34,9 +34,9 @@ issuing the VTech (`0x7xx`/`0x74x`/`0x75x`/`0x73x`) GETs or starting the live vi
 
 ### Night-light (illumination LED)
 
-A camera has one of two night-lights: the preset light below, or a colour light (`DEVINFO` `@51` bit 1,
-`70-device-info.md`) driven by the `0x7d4` family in `35-other-model-opcodes.md`. A camera with the preset
-light answers `0x7a0`; one without ignores it. Some cameras (the RM5764) have neither. The night-light
+A camera has one of two night-lights: the preset light below, or a colour light driven by the
+`0x7d4` family in `35-other-model-opcodes.md`. A camera with the preset light answers `0x7a0`; one without
+ignores it. The colour light's GET, `0x7c6`, tells the same (`70-device-info.md`). Some cameras (the RM5764) have neither. The night-light
 is separate from the status LED (`0x711`) and from night vision (`0x715`).
 
 | Opcode | Direction | Payload | Semantics |
@@ -81,28 +81,21 @@ ignores `0x1001` silently: no reply, no error, no effect on the session.
 | Control | Move | Stops |
 |---|---|---|
 | `0` | stop | — |
-| `1` / `2` / `3` / `6` | up / down / left / right | only on a stop |
-| `0x3e` / `0x3f` / `0x3c` / `0x3d` | up / down / left / right | by itself 1.5 s after the last one the camera accepted (see below); a stop ends it sooner. Not yet run on a live camera. |
+| `1` / `2` / `3` / `6` | up / down / left / right | by itself after about 0.25 s: one short step |
+| `0x3e` / `0x3f` / `0x3c` / `0x3d` | up / down / left / right | by itself after about 1.5 s: one long move |
 
+The timings are confirmed on the RM5764V2.
+
+- **Both kinds end without a stop**, so a lost stop is harmless.
+- **A stop (`0`) cuts either kind short, but it is racy**: the distance moved before the stop takes effect is
+  unpredictable. For a repeatable move, send one control and let it finish. A stop sent after the move has
+  ended does nothing.
+- **Another `0x3c`–`0x3f` during a move usually extends it**, by restarting the 1.5 s. One sent shortly after
+  a stop starts a new move.
+- **The speed byte has no effect** on either kind.
 - **How the vendor's own devices use them.** The parent handset's direction keys send a `0x3c`–`0x3f` control
-  when a key goes down (and again on each key auto-repeat) and a stop (`0`) when the key is released. The
-  vendor's phone app instead sends `1`/`2`/`3`/`6` (speed byte 8) and a stop. So both families are used, each
-  with a stop at the end; neither is a fixed-length step, and a tap is a short hold followed by a stop.
-- **The 1.5 s** is a countdown the camera starts when it accepts a `0x3c`–`0x3f`; it stops the motor when it
-  runs out. It is not a fixed-length move and not a poll. It is a safety net for a lost stop.
-- **A repeat only extends the move while the camera considers the motor to be moving** (the motor controller
-  reports this; a stop does not clear it, the controller's own end-of-move report does). In that state a
-  repeat only restarts the 1.5 s countdown and sends the motor nothing. If the camera does not consider the
-  motor moving, the same control starts a new move. So a `0x3c`–`0x3f` sent soon after the previous move
-  ended may do nothing or very little.
-- **A stop (`0`) is sent to the motor unconditionally, whichever control started the move.** Whether the motor
-  honours it part-way through a `0x3c`–`0x3f` move is not known.
-- **Not known** for `0x3c`–`0x3f`: the speed (the frames do not carry the explicit speed that `1`/`2`/`3`/`6`
-  do), whether the motor ramps up, and so the distance moved in a given time. Whether a `0x3c`–`0x3f` move
-  covers the same distance per second as `1`/`2`/`3`/`6` is unknown. A user who tried `0x3c`–`0x3f` + a stop
-  0.5 s later reported moves of unpredictable length, mostly longer than `1`/`2`/`3`/`6` for the same time.
-- **Distance follows the time moved** for `1`/`2`/`3`/`6`: 0.5 s of pan with control `3` shifts the picture by
-  about a fifth of its width, consistently (reported on one RM5764V2).
+  when a key goes down (and again on each key auto-repeat) and a stop when the key is released. The
+  vendor's phone app instead sends `1`/`2`/`3`/`6` (speed byte 8) and a stop.
 - **A camera that is digitally zoomed pans its crop window instead and does not move the motor**, whichever
   control is sent.
 - Every move holds off motion alerts for 5 s, so the camera's own movement doesn't raise one
@@ -110,8 +103,9 @@ ignores `0x1001` silently: no reply, no error, no effect on the session.
 - Works on a control-only session, and on a second session while another one streams.
 - The other standard TUTK control values (diagonals, auto-pan, preset points; list in
   `35-other-model-opcodes.md`) do nothing on these cameras.
-- Whether a `1`/`2`/`3`/`6` move stops by itself at the end of its travel, or when the session that started
-  it ends without a stop, is unknown.
+- A separate **parking** (rest-position) opcode pair, `0x7d8`/`0x7da`, is in `37-further-opcodes.md`
+  (unconfirmed).
+- What a move does at the end of the camera's travel is unknown.
 
 ### Video resolution
 

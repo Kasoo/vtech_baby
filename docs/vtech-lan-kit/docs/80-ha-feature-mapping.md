@@ -9,13 +9,13 @@ the implementer can choose scope and structure.
 | Capability | Protocol | Natural HA concept | Notes |
 |---|---|---|---|
 | Night-light colour preset | SET `0x7a2` (0=off,1=yellow,2=orange,3=red); GET `0x7a0` | `light` (effect/preset list) or `select` | 4-state preset, not a dimmer. Control-only (no live-view needed). Only on a camera that answers `0x7a0`. |
-| Colour night-light | SET `0x7d4` (`0x20`, R, G, B / `0` off); GET `0x7c6` | `light` (RGB) | On a camera whose `DEVINFO` reports it (`@51` bit 1). Unconfirmed on a live camera. |
+| Colour night-light | SET `0x7d4` (`0x20`, R, G, B / `0` off); GET `0x7c6` | `light` (RGB) | Only on a camera that answers `0x7c6`; the `DEVINFO` flag can be wrong (`70-device-info.md`). Unconfirmed on a live camera. |
 | Status/online LED | SET `0x711`, GET `0x709` | `switch` | On/off (note the wire flag is "LED off"). |
 | Night-vision mode | SET `0x715` (Auto/On/Off), GET `0x713`, STATE push `0x785` | `select` (mode) + `binary_sensor` (night active) | Mode is the setting; `0x785` reports whether night/IR is currently active. |
 | Wi-Fi signal, internet access | GET `0x7a8` (`word0` signal %, `word2` internet) | `sensor` (%) + `binary_sensor` (connectivity), diagnostic | Not pushed: poll every few minutes. |
 | Video resolution | SET `0x320` (1080p/720p), GET `0x322` | `select` | Persists camera-side; capped to 720p while a parent handset is active. |
 | Sound detection on/off | SET `0x7b2`, GET `0x7b0` | `switch` | |
-| Pan / tilt | SET `0x1001` (`1`/`2`/`3`/`6`, then stop) | `button` ×4 (one step per press) | On a camera whose `DEVINFO` reports it (`@51` bit 3; by model on firmware that doesn't say). Not acked and not readable: there is no position. These controls have no camera-side timer, so a lost stop leaves the motor running; the self-stopping `0x3c`–`0x3f` would end it, but how far one goes in a given time is not known, and a user found 0.5 s moves unpredictable (see `30-opcode-reference.md`). |
+| Pan / tilt | SET `0x1001` (`1`/`2`/`3`/`6`, then stop) | `button` ×4 (one step per press) | On a camera whose `DEVINFO` reports it (`@51` bit 3). Not acked and not readable: there is no position. Each press is one short step that the camera ends by itself after about 0.25 s; the stop comes after that and changes nothing. `0x3c`–`0x3f` are the longer moves, about 1.5 s (see `30-opcode-reference.md`). |
 | Motion detection sensitivity | SET `0x7a6`, GET `0x7a4` (off/low/med/high) | `select` | `0` = off. |
 | Temperature alert thresholds | SET `0x74d`, GET `0x74b` (enable + min/max) | `switch` + `number`×2 | Min/max in °C. |
 | Notification interval | SET `0x790`, GET `0x792` | `select` | Also governs event-push rate-limiting. |

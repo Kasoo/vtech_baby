@@ -23,7 +23,8 @@ are written here as unsigned 32-bit hex.
 
 `0x1001` and the control values these cameras act on are in `30-opcode-reference.md` ("Pan / tilt");
 which cameras pan and tilt is in `DEVINFO` (`70-device-info.md`). The rest of this section is the standard
-ThroughTek PTZ set, which these cameras don't implement: no preset store or recall, no patrol.
+ThroughTek PTZ set, which these cameras don't implement: no preset store or recall, no patrol. A separate
+parking (rest-position) opcode pair, `0x7d8`/`0x7da`, is in `37-further-opcodes.md` (unconfirmed).
 
 | Opcode | Name | Request payload | Reply | Semantics |
 |---|---|---|---|---|
@@ -59,8 +60,9 @@ digital pan/tilt/zoom, distinct from a motor. VTech exposes this as an "AMB" blo
 
 ## Colour night-light (RM5766, RM5756, RM7756)
 
-Cameras whose `DEVINFO` reports a colour night-light (`70-device-info.md`, `@51` bit 1). They don't
-implement the preset light (`0x7a0`/`0x7a2`); the RM5754HD doesn't implement this family.
+Cameras that answer `0x7c6`. `DEVINFO` has a flag for it (`70-device-info.md`, `@51` bit 1), but some models
+set it without having the light. They don't implement the preset light (`0x7a0`/`0x7a2`); the RM5754HD
+doesn't implement this family.
 
 > **Unconfirmed:** none of this family has been exercised against a live camera yet.
 

@@ -18,10 +18,10 @@ The camera is a live baby monitor.
   owner has said they are there and the camera may move.
 - **Put the camera back.** Take a `snapshot` before you start and use `compare` at the end. Nudge it
   back with short `run:` moves until `compare` reports close to zero, or ask the owner to re-aim it.
-- **A `run:` move keeps going until a stop arrives**, with no timer on the camera. `ptz_lab.py` always
-  sends a stop after a step list that moved the camera, including after an error, Ctrl-C or SIGTERM.
-  Don't `kill -9` it mid-move. If it does die mid-move, send a stop with `ptz_lab.py run stop
-  --allow-movement`.
+- **Every move ends by itself**: `run:` after about 0.25 s, `hold:` after about 1.5 s. This is confirmed on the
+  RM5764V2 only, so be ready to stop another model. `ptz_lab.py` always sends a stop after a step list that
+  moved the camera, including after an error, Ctrl-C or SIGTERM. If it dies mid-move, send one with
+  `ptz_lab.py run stop --allow-movement`.
 - **Change nothing else.** No night-light, lullaby, talk-back or setting changes. The toolkit has no
   commands for them.
 - **The parent handset can be digitally zoomed.** While it is, a move pans the zoomed crop and the motor
@@ -87,8 +87,8 @@ A `;`- or newline-separated list. `#` starts a comment.
 
 | Step | Sends |
 |---|---|
-| `run:left` / `right` / `up` / `down` | `0x1001` control `3` / `6` / `1` / `2`: a move that runs until a stop. The integration's buttons use these. |
-| `hold:left` / `right` / `up` / `down` | `0x1001` control `0x3c` / `0x3d` / `0x3e` / `0x3f`: a move that the camera also ends by itself (see below). |
+| `run:left` / `right` / `up` / `down` | `0x1001` control `3` / `6` / `1` / `2`: a short step that the camera ends by itself. The integration's buttons use these. |
+| `hold:left` / `right` / `up` / `down` | `0x1001` control `0x3c` / `0x3d` / `0x3e` / `0x3f`: a long move that the camera ends by itself. |
 | `stop` | `0x1001` control `0`. |
 | `ctl:<control>[,<speed>]` | Any control byte, with an optional speed byte (default 4, or 0 for a stop). For example `ctl:0x3c,8`. |
 | `wait:<seconds>` | A pause, 0–30 s. |
@@ -125,30 +125,19 @@ How to read them:
 
 The protocol reference is `docs/vtech-lan-kit/docs/30-opcode-reference.md`, section "Pan / tilt". In short:
 
-- `0x1001` is never acknowledged and nothing is pushed back. The speed byte has had no effect so far.
-- `1`/`2`/`3`/`6` run until a stop. On one RM5764V2, 0.5 s of `3` shifted the picture by about a fifth
-  of its width, consistently.
-- `0x3c`–`0x3f`:
-  - The camera stops these by itself 1.5 s after the last one it accepted.
-  - While the camera thinks the motor is moving, another one only restarts that countdown.
-  - The camera clears its "moving" state when the motor reports that it has finished, not when it sends
-    a stop. So one sent soon after a previous move may do nothing.
-  - The camera passes a stop to the motor whatever started the move.
-  - The parent handset uses these: one on key down and on each key repeat, then a stop on release.
-- **One user found `hold:` + `stop` after 0.5 s unpredictable:** usually much further than `run:` for
-  the same time, sometimes only a little.
+- `0x1001` is never acknowledged and nothing is pushed back. The speed byte has no effect.
+- `1`/`2`/`3`/`6` (`run:`) end by themselves after about 0.25 s, `0x3c`–`0x3f` (`hold:`) after about 1.5 s.
+- A stop cuts either short, but it is racy: how far the camera moves first is unpredictable.
+- Another `hold:` during a move usually extends it, and one sent shortly after a stop starts a new move.
+- The parent handset uses `hold:`: one on key down and on each key repeat, then a stop on release.
 
-Open questions:
+This is confirmed on the RM5764V2 only. Open questions:
 
-1. How far does a `hold:` tap of 0.2 / 0.5 / 1.0 s go, and how much does it vary? Compare it with `run:`.
-2. Does a stop end a `hold:` move part-way, or does the move run on to the 1.5 s countdown?
-3. With no stop, how long does a `hold:` move run: 1.5 s, or something else?
-4. Does a second `hold:` during a move extend it?
-5. Does a `hold:` sent soon after a previous move ended do nothing, and how soon is too soon?
-6. Does the speed byte change anything for either family (`ctl:3,1` against `ctl:3,8`, `ctl:0x3c,1`
-   against `ctl:0x3c,8`)?
-7. Does the motor stop by itself at the end of its travel? Is pan travel the same in both directions?
-8. Does `info` report `pan_tilt: true`? If it says `null`, the integration falls back to the model name.
+1. On another model: do both kinds end by themselves, and after how long?
+2. Does the motor stop by itself at the end of its travel? Is pan travel the same in both directions?
+3. Does a movement interrupt the live view?
+4. Does `info` report `pan_tilt: true`? If it says `null` or `false`, the integration creates its movement
+   buttons disabled.
 
 ## A starting plan
 
@@ -161,7 +150,7 @@ L="python3 tools/ptz_lab/ptz_lab.py --ha-config /config"
 $L info
 $L snapshot runs/start.png
 
-# 1. Baseline: run-until-stop, 0.5 s, there and back.
+# 1. Baseline: one short step, there and back.
 $L run 'run:left; wait:0.5; stop; wait:3; run:right; wait:0.5; stop; wait:3' \
    --allow-movement --record --repeat 5 --out runs/run-0.5
 
@@ -187,7 +176,7 @@ $L compare runs/start.png    # then nudge back with short run: moves until close
 
 Each `summary.json` answers most questions directly. For anything odd, plot or read `motion.csv` around
 the `send` times in `events.jsonl`, for example to see whether motion stops within a frame or two of a
-stop, or carries on to about 1.5 s after the move started.
+stop, or carries on until the move ends by itself.
 
 ## Reporting back
 
