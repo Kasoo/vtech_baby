@@ -77,7 +77,8 @@ credentials. A withheld camera may be **absent from the QR entirely**, or **list
 (type 8, no UID or AV password); which of the two a given parent unit does is not established — so a camera
 paired to the unit may not appear in its QR at all, and a client should not assume the QR lists every camera.
 Completing the parent unit's camera-to-router setup for such a camera is expected to restore its credentials
-to the QR, but this has not been confirmed. Until then, such a camera can't be provisioned from the QR: its UID answers a LAN search
+to the QR, but this has not been confirmed: an RM5766V2 set (parent firmware 3.1.1.3) still withheld them after
+Wi-Fi setup, though whether that setup was done from the parent unit is not known. Until then, such a camera can't be provisioned from the QR: its UID answers a LAN search
 (`10-transport-session.md`), and its AV password has to come from elsewhere, such as the owner's VTech account
 (`06-cloud-credentials-pro.md`, `06-cloud-credentials-plus.md`). A client should provision the cameras that do
 carry credentials and say which ones it couldn't.
@@ -130,10 +131,9 @@ envelope (with the keys in "App-wide constants"), differing in the header and th
   phone to scan does **not** change the token, while an explicit "update/regenerate security key" action issues a
   new QR and invalidates the previous token.
 
-- **Version `0x05` from the RM5766V2** (not yet confirmed): it most likely decrypts with the VT key and
-  lists the parent unit's cameras (indexes 0 and 1 for two cameras). Its body is reported as 32 bytes, too
-  short to hold a UID and AV password for each camera, so the QR most likely does not carry the credentials.
-  A structure report of a real RM5766V2 QR would settle both points and show which records it carries.
+- **Version `0x05` from the RM5766V2**: decrypts with the VT key and lists the parent unit's cameras (indexes
+  0 and 1 for two cameras), each with only a type-8 record (the model name) and no UID or AV password. Whether
+  an RM5766V2 parent unit ever puts the credentials in its QR is unknown.
 
 - **Versions `0x02`, `0x03` and `0x04`** have not been seen from a camera. They are expected to be
   `[ver][plaintext_len:2 big-endian][AES-128-CBC]`, version 3 under the version-3 key and IV, versions 2 and 4

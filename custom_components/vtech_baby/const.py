@@ -37,7 +37,7 @@ ISSUES_URL = "https://github.com/Kasoo/vtech_baby/issues/new"
 # DEVINFO models reported to work: setup warns about any other (config_flow, step "untested_model").
 # The 7" kits' cameras may report the 5" model of the same camera form, so RM7754 and RM7764 may never
 # appear; they are listed because their parent units run the same firmware as the 5" ones.
-TESTED_MODELS = frozenset({"RM5754", "RM5764", "RM5764V2", "RM7754", "RM7764"})
+TESTED_MODELS = frozenset({"RM5754", "RM5764", "RM5764V2", "RM5766V2", "RM7754", "RM7764"})
 
 MOVE_STEP_S = 0.5                       # wait before a button press's stop; longer than the camera's 0.25 s step
 

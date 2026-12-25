@@ -49,15 +49,22 @@ The cloud doesn't say which security mode a camera uses; the integration finds o
 camera's credentials change later (a Wi-Fi change or "Update security key"), run the helper again and use
 **Reconfigure**.
 
-### MyVTech Baby Plus (RM5766V2) — fetches the device list; record format still being characterised
+### MyVTech Baby Plus (RM5766V2) — fetches the device list; you pick out the credentials
 
 If your cameras are set up in the **MyVTech Baby Plus** app (RM5766V2), that is a different cloud.
 [`tools/vtech_cloud_credentials_plus.py`](tools/vtech_cloud_credentials_plus.py) runs the **full
 authenticated flow**: it signs in, completes the emailed verification
 code if your account asks for one, registers a key so it can sign requests, and fetches your device list.
-What is still being characterised is the **shape of a populated device record** — which field is the UID /
-`admin` account / AV password, and whether the AV password is returned encrypted — so instead of printing
-finished credentials it prints a report of the device list for you (or an agent) to identify those fields.
+We only partly know what a camera's record looks like, so it prints a report of the device list instead of
+finished credentials. **What we know so far, from two RM5766V2 owners:**
+
+- `data.uid` is the camera's UID.
+- `data.pid` is the AV password on one camera (firmware 2.1.3.4), where it is 30 characters long. On another
+  (firmware 2.0.3.9) it has a different length and the camera did not accept the login. We don't know why yet.
+
+So try `data.uid` and `data.pid` with option 2, and please
+[tell us](https://github.com/Kasoo/vtech_baby/issues/8) your camera's firmware version, the length of
+`data.pid` and whether it worked. Never post the values themselves.
 
 ```
 python3 tools/vtech_cloud_credentials_plus.py --region eu --email you@example.com
@@ -65,7 +72,7 @@ python3 tools/vtech_cloud_credentials_plus.py --region eu --email you@example.co
 
 It prints a **masked report** of the device list — field names, lengths and A/a/9 shapes only, no values —
 which is safe to paste when asking for help. `--reveal-secrets` additionally prints the raw device data and
-the generated RSA private key, which you need to actually read (and, if encrypted, decrypt) the credentials;
+the generated RSA private key. You need that option to read the values of `data.uid` and `data.pid`, but
 **that output contains secrets and must not be shared.**
 
 - **It registers a signing key for this computer, separate from the app's.** This is how the tool signs its
@@ -85,4 +92,4 @@ the generated RSA private key, which you need to actually read (and, if encrypte
   skips the emailed code. Set `VTECH_NOTIFICATION_ID` to pin a fixed id of your own; if the computer has no
   machine id, a one-off random id is used each run (so a code is asked each time).
 
-Protocol and the open question (the device-record format): `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.
+Protocol and the open questions about the device record: `docs/vtech-lan-kit/docs/06-cloud-credentials-plus.md`.

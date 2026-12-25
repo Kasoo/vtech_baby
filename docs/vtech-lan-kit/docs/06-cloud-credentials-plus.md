@@ -13,10 +13,10 @@ provision it offline without this flow. Pro-family QRs are seen to carry credent
 condition itself has not been observed on either family. The **authentication
 flow is fully mapped**: sign-in, emailed 2FA (when the account asks for it), registering a generated RSA
 public key, and signing every subsequent request with `x-request-signature` (construction below) get a
-client through `oauth/token` and to the device list. What is **not** confirmed is the **shape of a populated
-device record** — whether the AV password is returned in clear or encrypted — which needs an account with a
-camera currently paired; an account with none returns `{"devices": []}`. A client treats the device response
-as of unknown shape and reports it rather than assuming a schema.
+client through `oauth/token` and to the device list. The **device record is only partly known**: a camera's
+record has `data.uid` and `data.pid`, and `data.pid` is the AV password on one RM5766V2 but did not
+authenticate on another ("Device record" below). A client treats the rest of the response as of unknown
+shape and reports it rather than assuming a schema.
 
 ## App-wide constants
 
@@ -27,7 +27,7 @@ as of unknown shape and reports it rather than assuming a schema.
 | `x-merchant-id` | `VTBM01` | merchant header, on every request |
 | `x-mobile-os` | `Android,<model>` | device header, on every request |
 | User-Agent | `Dart/3.13 (dart:io)` | sent on every request |
-| authKey HKDF salt (master key) | as in `05-provisioning.md` (`HKDF_MASTER_KEY`) | not confirmed for this family |
+| authKey HKDF salt (master key) | as in `05-provisioning.md` (`HKDF_MASTER_KEY`) | derives the authKey; the same value works on this family |
 
 `<region>` is an account/region shard (`eu`, `us`, …) fixed per account. Requests are JSON; responses are
 gzip-encoded and chunked. The host is behind a WAF/CDN that sets session cookies (see the 2FA step) and
@@ -96,8 +96,8 @@ Notes:
   half was registered at step 3. Without it `GET /api/v1/oauth/token` returns
   **`401 "Authentication failed due to signature not found."`** The sign-in `token` field is **not** this
   gate — sign-in and 2FA succeed with a random `token` and a self-chosen `x-mobile-notification-id`.
-- **Public key use.** The registered key signs requests (above). Whether the same key also encrypts a device
-  secret returned at step 5 is **not confirmed**. Registering a key writes only the caller's own device
+- **Public key use.** The registered key signs requests (above). No device secret encrypted to it is known
+  (see "Device record"). Registering a key writes only the caller's own device
   entry, not a shared account slot (see *Key registration is per-device*).
 - `PUT {API}/api/v1/account {"language":"<cc>"}` and `/api/v1/subscription/...` signed calls also occur
   around this point; neither is needed for credentials.
@@ -127,17 +127,36 @@ The value signed for a request is a **canonical JSON string** of the request, bu
 - There is **no secret pepper or salt**. Sign: `SHA-256(canonical)` → RSA-2048 PKCS#1 v1.5 → base64 → the
   `x-request-signature` header.
 
-### Device record → credential set — not confirmed
+### Device record → credential set — partly confirmed
 
-The format of a populated `devices[]` entry is not confirmed, and whether the AV password is returned in
-clear or encrypted is not confirmed. A client must report the device response's **shape, with its values
-masked**, so the UID / AV account / AV password can be located and, if encrypted, decrypted after
-inspection. Do not assume the Pro schema (`result[].info.password`): the Plus response is keyed `devices[]`
-and its field names and any encryption wrapper are not known.
+Two fields of a camera's record are known:
+
+| Field | Meaning | Certainty |
+|---|---|---|
+| `data.uid` | the camera's UID | matches the UID the camera gives in a LAN search |
+| `data.pid` | the AV password, as returned | **confirmed on one RM5766V2 only** (camera firmware 2.1.3.4), where it is 30 characters long |
+
+On an RM5766V2 with camera firmware 2.0.3.9, `data.pid` has a different length and **does not authenticate**:
+the connect succeeds with the authKey derived from it, then the DTLS login gets no answer
+(`10-transport-session.md`, "A wrong AV password"). The cause is unknown. `data.pid` may be out of date or
+encoded differently for that camera, or it may be right and that firmware's DTLS login may differ. A client
+should therefore treat `data.pid` as a **candidate** and test it against the camera.
+
+Not known:
+
+- **Where `data` sits in the response.** With no camera paired the response is `{"devices": []}`, so `data` is
+  presumably an object inside each `devices[]` entry, but the nesting is not confirmed.
+- What else the record holds, including any account name (`admin` works on the confirmed camera) or another
+  password-like field.
+- What decides the length of `data.pid`. A client must not assume the 8 characters usual in a pairing QR.
+
+The 30-character value is too short to be RSA-2048 ciphertext, so on that camera the password is not encrypted
+to the registered key. Until the rest is known, a client should report the response's **shape, with its values
+masked**, and not assume the Pro schema (`result[].info.password`).
 
 Once the AV password is in hand, the authKey role is the same as every other source: the Plus family uses
 the **same** authKey derivation, with the same master key, as the Pro family (the `05-provisioning.md` HKDF),
-so `derive_authkey(AV password)` yields the camera's authKey (not yet exercised against a live Plus camera).
+so `derive_authkey(AV password)` yields the camera's authKey (confirmed on an RM5764V2 and an RM5766V2).
 As in `06-cloud-credentials-pro.md`, the cloud record does not encode the
 security mode, so a client treats the derived authKey as a candidate and falls back to keyless on `-69`.
 
@@ -149,10 +168,9 @@ credentials client ignores it.
 
 ## Not confirmed
 
-- The format of a populated device record: where UID / AV account / AV password sit, and whether the AV
-  password (or the whole record) is encrypted. The authentication flow reaches the device list; an account
-  with no paired camera returns `{"devices": []}`, so the record shape is still unseen.
-- Whether the device secret is encrypted to the registered key at all (its known use is request signing).
+- Whether `data.pid` is the AV password on every camera and firmware, and why it fails on camera firmware
+  2.0.3.9.
+- The structure around `data.uid` and `data.pid`, and the record's other fields.
 - What the `token` field encodes (it is not validated — an empty value is accepted — but its meaning,
   static vs per-request, is unknown).
 - First-time pairing of a new camera (as with Pro, assumed to be a P2P action at the camera, not an HTTPS
@@ -167,5 +185,4 @@ signing with any other key returns `401`. So `PUT /api/v1/account/key/pass` chan
 device entry**: it does not alter another device's key, and a client that uses its own distinct id does not
 disturb the app's key or an in-progress app session. The one exception is reusing another client's exact
 `x-mobile-notification-id`, which would replace that client's key. A client must still only run against its
-own account. (Whether the registered key additionally decrypts a device secret is unconfirmed; its confirmed
-use is request signing.)
+own account. (The registered key's only known use is request signing.)

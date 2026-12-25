@@ -62,7 +62,7 @@ These may be sold as "Gen 2", "V2" or "HDV2".
 | **RM5755HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
 | **RM5756HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
 | **RM5764HD** Gen 2 (-2HD) | 5″ · pan-tilt | none | RM5764V2 · v2.1.1.7 | unknown | ✅ works | user [#7] |
-| **RM5766HD** Gen 2 (-2HD) | 5″ · pan-tilt | colour | RM5766V2 | unknown | 🟡 likely | user [#8] |
+| **RM5766HD** Gen 2 (-2HD) | 5″ · pan-tilt | colour | RM5766V2 · v2.1.3.4, v2.0.3.9 | unknown | 🟡 works on v2.1.3.4, login fails on v2.0.3.9 ³ | users [#8] |
 | **RM7754HD** Gen 2 | 7″ · fixed ? | unknown | unknown | unknown | ⚪ unknown | — |
 | **RM7764HD** Gen 2 | 7″ · pan-tilt ? | none ? | unknown | unknown | 🟡 likely | — |
 | **RM7766HD** Gen 2 (-2HD) | 7″ · pan-tilt | colour | unknown | unknown | 🟡 likely | — |
@@ -84,6 +84,10 @@ Not investigated yet.
 ¹ The report doesn't say which generation, so it may belong to the other table.
 
 ² We haven't confirmed which generation this firmware is for.
+
+³ One owner reports enhanced mode, live video and audio, and temperature working on camera firmware 2.1.3.4;
+talk-back and pan/tilt are untested. Another owner, on 2.0.3.9, can't log in yet and we don't know why. The
+pairing QRs seen so far carry no credentials: see [CREDENTIALS.md](CREDENTIALS.md).
 
 [#2]: https://github.com/Kasoo/vtech_baby/issues/2
 [#3]: https://github.com/Kasoo/vtech_baby/issues/3
